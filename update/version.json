@@ -1,0 +1,13 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "apkUrl": "https://github.com/ESTAS-crypto/aplikasi-budget/releases/download/v1.0.0/app-release.apk",
+  "sha256": "DD1AF3D336DD29BA0411C61E1E03ECC9F4833F4493930559B1FE57BE6968744D",
+  "sizeBytes": 110085932,
+  "releaseNotes": [
+    "In-app updater: cek, unduh, verifikasi SHA-256, dan pasang APK pembaruan langsung dari aplikasi.",
+    "Resource pack ala ML: paket suara & konten dapat diunduh dari server tanpa pasang ulang APK.",
+    "Kartu Pembaruan aplikasi dan Konten tambahan di Pengaturan tab Aplikasi."
+  ],
+  "mandatory": false
+}

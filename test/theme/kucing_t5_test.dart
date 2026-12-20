@@ -13,11 +13,12 @@ import 'package:putar_jajan/core/group/services/group_auth_service.dart';
 import 'package:putar_jajan/core/group/services/group_notification_settings_service.dart';
 import 'package:putar_jajan/core/group/services/group_service.dart';
 import 'package:putar_jajan/core/group/widgets/in_app_banner.dart';
-import 'package:putar_jajan/core/painters/mochi_painter.dart';
+import 'package:putar_jajan/core/painters/theme_mascot_painter.dart';
 import 'package:putar_jajan/core/theme/app_theme.dart';
 import 'package:putar_jajan/core/theme/theme_controller.dart';
 import 'package:putar_jajan/core/utils/sound_service.dart';
 import 'package:putar_jajan/core/widgets/in_app_toast.dart';
+import 'package:putar_jajan/core/widgets/themed_decorations.dart';
 import 'package:putar_jajan/data/database.dart';
 import 'package:putar_jajan/data/database_provider.dart';
 import 'package:putar_jajan/features/date/active_date_screen.dart';
@@ -49,8 +50,9 @@ double _contrastRatio(Color a, Color b) {
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  group('T5: Unit Uji Peta Copy, Kontras Kucing Manis & Audit Ikon Bawaan', () {
-    test('Peta copy di semua PutarTheme tidak kehilangan satu pun kunci wajib', () {
+  group('T5: Unit Uji Peta Copy, Kontras 10 Tema & Audit Ikon Bawaan', () {
+    test('PutarTheme.allThemes memuat kesepuluh tema & kunci copy wajib lengkap', () {
+      expect(PutarTheme.allThemes.length, equals(10));
       for (final theme in PutarTheme.allThemes) {
         for (final key in PutarCopyKeys.requiredKeys) {
           expect(
@@ -67,35 +69,38 @@ void main() {
       }
     });
 
-    test('Rasio kontras warna Kucing Manis memenuhi WCAG AA (>= 4.5:1)', () {
-      const k = PutarTheme.kucingManis;
-      final pairs = <String, (Color, Color)>{
-        'ink di Sakura (#FF8FB1)': (k.ink, k.primary),
-        'ink di Mentega (#FFE27A)': (k.ink, k.secondary),
-        'ink di Mint (#9BE8D0)': (k.ink, k.success),
-        'ink di latar (#FFF0F5)': (k.ink, k.bg),
-        'ink di Lavender (#CDB4FF)': (k.ink, k.accentPurple),
-        'textSecondary di latar (#FFF0F5)': (k.textSecondary, k.bg),
-        'textSecondary di kartu (#FFFFFF)': (k.textSecondary, k.surface),
-      };
+    test('Rasio kontras teks semua 10 tema memenuhi WCAG AA (>= 4.5:1)', () {
+      for (final t in PutarTheme.allThemes) {
+        final pairs = <String, (Color, Color)>{
+          'textOn(primary) di primary (${t.id})': (t.textOn(t.primary), t.primary),
+          'textOn(secondary) di secondary (${t.id})': (t.textOn(t.secondary), t.secondary),
+          'textOn(success) di success (${t.id})': (t.textOn(t.success), t.success),
+          'ink di bg (${t.id})': (t.ink, t.bg),
+          'textOn(accentPurple) di accentPurple (${t.id})': (
+            t.textOn(t.accentPurple),
+            t.accentPurple,
+          ),
+          'textSecondary di bg (${t.id})': (t.textSecondary, t.bg),
+          'textSecondary di surface (${t.id})': (t.textSecondary, t.surface),
+        };
 
-      for (final entry in pairs.entries) {
-        final ratio = _contrastRatio(entry.value.$1, entry.value.$2);
-        expect(
-          ratio,
-          greaterThanOrEqualTo(4.5),
-          reason: 'Kontras ${entry.key} hanya ${ratio.toStringAsFixed(2)}',
-        );
+        for (final entry in pairs.entries) {
+          final ratio = _contrastRatio(entry.value.$1, entry.value.$2);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(4.5),
+            reason: 'Kontras ${entry.key} hanya ${ratio.toStringAsFixed(2)}',
+          );
+        }
       }
     });
 
-    test('Seluruh layar & widget user-facing bebas dari Material Icons.*', () {
+    test('Seluruh berkas lib/ bebas dari Material Icons.*', () {
       final violations = <String>[];
       final root = Directory('lib');
       for (final entity in root.listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
         final normalized = entity.path.replaceAll('\\', '/');
-        if (normalized.endsWith('notification_debug_screen.dart')) continue;
         final lines = entity.readAsLinesSync();
         for (int i = 0; i < lines.length; i++) {
           if (lines[i].contains('Icons.')) {
@@ -178,7 +183,7 @@ void main() {
     }
 
     testWidgets(
-      'ThemeSelectionScreen menampilkan kartu dinamis sesuai PutarTheme.allThemes & mengganti tema live',
+      'ThemeSelectionScreen menampilkan grid 2 kolom 10 tema & mengganti tema live',
       (tester) async {
         await tester.pumpWidget(buildApp(home: const ThemeSelectionScreen()));
         await tester.pump(const Duration(milliseconds: 200));
@@ -190,91 +195,137 @@ void main() {
         expect(find.text('Maskot tema'), findsOneWidget);
         expect(find.text('Logo dan ikon'), findsOneWidget);
         expect(find.text('Splash screen'), findsOneWidget);
+        // 10 tema mengisi seluruh slot grid (genap), tanpa kartu placeholder.
+        expect(find.text('Tema lain menyusul'), findsNothing);
 
         for (final option in PutarTheme.allThemes) {
           expect(find.text(option.displayName), findsOneWidget);
         }
 
-        // Awalnya Pasar Malam aktif & tombol berlabel Pakai Pasar Malam
+        // Awalnya Pasar Malam aktif; 4 tema lainnya berlabel Baru
         expect(find.text('Dipakai'), findsOneWidget);
-        expect(find.text('Baru'), findsOneWidget);
+        expect(find.text('Baru'), findsNWidgets(4));
         expect(find.text('Pakai Pasar Malam'), findsOneWidget);
 
-        // Pilih kartu Kucing Manis -> label tombol berubah jadi "Pakai Kucing Manis"
-        await tester.tap(find.text('Kucing Manis'));
-        await tester.pump(const Duration(milliseconds: 220));
-        expect(find.text('Pakai Kucing Manis'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('theme_selected_check_kucing_manis')),
-          findsOneWidget,
-        );
+        // Uji pilih & terapkan seluruh 9 tema lain. Setiap tema kini memakai
+        // paket suara miliknya sendiri.
+        final switchCases = <(PutarTheme, String)>[
+          (PutarTheme.kucingManis, 'kucing'),
+          (PutarTheme.warungSenja, 'warung_senja'),
+          (PutarTheme.pantaiSantai, 'pantai_santai'),
+          (PutarTheme.arcadeRetro, 'arcade_retro'),
+          (PutarTheme.batikSogan, 'batik_sogan'),
+          (PutarTheme.sawahTeduh, 'sawah_teduh'),
+          (PutarTheme.langitCandi, 'langit_candi'),
+          (PutarTheme.sakuraPink, 'sakura'),
+          (PutarTheme.samuraiKumo, 'samurai'),
+        ];
 
-        // Tekan "Pakai Kucing Manis" -> berlaku live tanpa restart, tersimpan & ganti sound pack
-        await tester.tap(
-          find.byKey(const ValueKey('apply_selected_theme_button')),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.pump(const Duration(milliseconds: 100));
+        for (final (target, expectedPack) in switchCases) {
+          await tester.ensureVisible(find.text(target.displayName));
+          await tester.tap(find.text(target.displayName));
+          await tester.pump(const Duration(milliseconds: 220));
+          expect(find.text('Pakai ${target.displayName}'), findsOneWidget);
+          expect(
+            find.byKey(ValueKey('theme_selected_check_${target.id}')),
+            findsOneWidget,
+          );
 
-        expect(
-          prefs.getString(kThemePreferenceKey),
-          equals(PutarTheme.kucingManis.id),
-        );
-        expect(SoundService.instance.activeSoundPack, equals('kucing'));
-        expect(
-          NotificationService.instance.activeTheme.id,
-          equals(PutarTheme.kucingManis.id),
-        );
-        expect(find.text('Dipakai'), findsOneWidget);
-        expect(
-          find.text('Tema Kucing Manis sekarang dipakai.'),
-          findsOneWidget,
-        );
-        await tester.pump(const Duration(seconds: 5));
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('apply_selected_theme_button')),
+          );
+          await tester.tap(
+            find.byKey(const ValueKey('apply_selected_theme_button')),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pump(const Duration(milliseconds: 100));
+
+          expect(prefs.getString(kThemePreferenceKey), equals(target.id));
+          expect(SoundService.instance.activeSoundPack, equals(expectedPack));
+          expect(
+            NotificationService.instance.activeTheme.id,
+            equals(target.id),
+          );
+          expect(find.text('Dipakai'), findsOneWidget);
+          expect(
+            find.text('Tema ${target.displayName} sekarang dipakai.'),
+            findsOneWidget,
+          );
+          InAppToast.dismiss();
+          await tester.pump(const Duration(seconds: 5));
+        }
       },
     );
 
-    testWidgets('TalkBack semantics pada ThemeSelectionScreen dan MochiWidget lengkap', (tester) async {
-      await tester.pumpWidget(
-        buildApp(
-          home: const ThemeSelectionScreen(),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-
-      expect(find.bySemanticsLabel('Kembali'), findsOneWidget);
-      expect(
-        find.bySemanticsLabel(
-          RegExp(r'^Tema Pasar Malam.*sedang dipakai$'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.bySemanticsLabel(RegExp(r'^Tema Kucing Manis.*$')),
-        findsOneWidget,
-      );
-
-      // Re-verifikasi Mochi semantics: interaktif dibaca "Mochi", dekoratif di-exclude
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(PutarTheme.kucingManis),
-          home: const Scaffold(
-            body: Column(
-              children: [
-                MochiWidget(size: 80, enableTap: true),
-                MochiWidget(size: 64, decorative: true, enableTap: false),
-              ],
-            ),
+    testWidgets(
+      'TalkBack semantics & reduced motion lengkap untuk kesepuluh tema dan maskot',
+      (tester) async {
+        await tester.pumpWidget(
+          buildApp(
+            home: const ThemeSelectionScreen(),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(find.bySemanticsLabel('Mochi'), findsOneWidget);
-    });
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.bySemanticsLabel('Kembali'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(
+            RegExp(r'^Tema Pasar Malam.*sedang dipakai$'),
+          ),
+          findsOneWidget,
+        );
+        for (final other in PutarTheme.allThemes.skip(1)) {
+          expect(
+            find.bySemanticsLabel(RegExp('^Tema ${other.displayName}.*')),
+            findsOneWidget,
+          );
+        }
+
+        // Verifikasi TalkBack seluruh maskot & reduced motion dekorasi layar
+        for (final themed in [
+          (PutarTheme.kucingManis, 'Mochi'),
+          (PutarTheme.warungSenja, 'Bu Mangkok'),
+          (PutarTheme.pantaiSantai, 'Kepi'),
+          (PutarTheme.arcadeRetro, 'Koin Pixel'),
+          (PutarTheme.batikSogan, 'Si Kendi'),
+          (PutarTheme.sawahTeduh, 'Si Caping'),
+          (PutarTheme.langitCandi, 'Si Lentera'),
+          (PutarTheme.sakuraPink, 'Hana-chan'),
+          (PutarTheme.samuraiKumo, 'Si Kabuto'),
+        ]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.buildTheme(themed.$1),
+              home: MediaQuery(
+                data: const MediaQueryData(disableAnimations: true),
+                child: PutarScaffold(
+                  backgroundColor: themed.$1.bg,
+                  body: Column(
+                    children: [
+                      ThemeMascotWidget(
+                        size: 72,
+                        interactive: true,
+                      ),
+                      ThemeMascotWidget(
+                        size: 56,
+                        interactive: false,
+                        excludeSemantics: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(find.bySemanticsLabel(themed.$2), findsOneWidget);
+        }
+      },
+    );
   });
 
-  group('T5: Golden & Anti-Overflow Dua Tema (320dp & 390dp, textScale 1.3)', () {
+  group('T5: Golden & Anti-Overflow Multi-Tema (320dp & 390dp, textScale 1.3)', () {
     late SharedPreferences prefs;
     late GroupAuthService authService;
     late GroupService groupService;
@@ -338,8 +389,9 @@ void main() {
       required Widget Function() builder,
       bool needsDb = true,
       bool captureGoldens = true,
+      List<PutarTheme>? themes,
     }) async {
-      for (final theme in PutarTheme.allThemes) {
+      for (final theme in themes ?? PutarTheme.allThemes.take(5)) {
         for (final width in const [320.0, 390.0]) {
           tester.view.physicalSize = Size(width, 844);
           tester.view.devicePixelRatio = 1.0;
@@ -384,12 +436,14 @@ void main() {
       }
     }
 
-    testWidgets('theme_selection dual-theme 320/390 golden & 1.3x overflow-free', (tester) async {
+    testWidgets('theme_selection 10 tema 320/390 golden & 1.3x overflow-free', (tester) async {
       await verifyDualThemeScreen(
         tester,
         name: 'theme_selection',
         builder: () => const ThemeSelectionScreen(),
         needsDb: false,
+        // T5: golden final sepuluh tema pada layar kunci pemilihan tema.
+        themes: PutarTheme.allThemes,
       );
     });
 
@@ -452,7 +506,130 @@ void main() {
       );
     });
 
-    testWidgets('layar tambahan (permainan, editor, hasil, grup) bebas overflow di kedua tema', (tester) async {
+    testWidgets('layar utama 5 tema baru bebas overflow di 320/390dp textScale 1.3', (tester) async {
+      final newThemes = PutarTheme.allThemes.skip(5).toList();
+      await verifyDualThemeScreen(
+        tester,
+        name: 'settings_baru',
+        builder: () => const SettingsScreen(),
+        needsDb: false,
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'wheel_baru',
+        builder: () => const WheelScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'active_date_baru',
+        builder: () => const ActiveDateScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'games_hub_baru',
+        builder: () => const GamesHubScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'history_baru',
+        builder: () => const HistoryScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'brand_system_baru',
+        builder: () => const BrandSystemScreen(),
+        needsDb: false,
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'onboarding_baru',
+        builder: () => const OnboardingScreen(),
+        needsDb: false,
+        themes: newThemes,
+        captureGoldens: false,
+      );
+    });
+
+    testWidgets('layar tambahan bebas overflow di 5 tema baru', (tester) async {
+      final newThemes = PutarTheme.allThemes.skip(5).toList();
+      await verifyDualThemeScreen(
+        tester,
+        name: 'dice_baru',
+        builder: () => const DiceScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'capsule_baru',
+        builder: () => const CapsuleScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'envelope_baru',
+        builder: () => const EnvelopeScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'coin_baru',
+        builder: () => const CoinScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'custom_wheel_baru',
+        builder: () => const CustomWheelScreen(),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'date_result_lewat_baru',
+        builder: () => const DateResultScreen(dateId: 9999),
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'join_create_group_baru',
+        builder: () => const JoinOrCreateGroupScreen(),
+        needsDb: false,
+        themes: newThemes,
+        captureGoldens: false,
+      );
+      await verifyDualThemeScreen(
+        tester,
+        name: 'group_date_result_lolos_baru',
+        builder: () => const GroupDateResultScreen(
+          groupName: 'Kucing Date',
+          budget: 150000,
+          totalSpent: 100000,
+          itemCount: 3,
+        ),
+        needsDb: false,
+        themes: newThemes,
+        captureGoldens: false,
+      );
+    });
+
+    testWidgets('layar tambahan (permainan, editor, hasil, grup) bebas overflow di kelima tema', (tester) async {
       await verifyDualThemeScreen(
         tester,
         name: 'dice',

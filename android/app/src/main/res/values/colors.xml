@@ -2,6 +2,22 @@
 <resources>
     <color name="ic_launcher_background">#FFD23F</color>
     <color name="ic_launcher_kucing_background">#FF8FB1</color>
+    <color name="ic_launcher_warung_senja_background">#FFE8CF</color>
+    <color name="ic_launcher_pantai_santai_background">#E6F6FB</color>
+    <color name="ic_launcher_arcade_retro_background">#EAF4D3</color>
+    <color name="ic_launcher_batik_sogan_background">#F3E3C3</color>
+    <color name="ic_launcher_sawah_teduh_background">#E9F2DC</color>
+    <color name="ic_launcher_langit_candi_background">#E8E3F3</color>
+    <color name="ic_launcher_sakura_pink_background">#FFE8F1</color>
+    <color name="ic_launcher_samurai_kumo_background">#0D0E11</color>
     <color name="splash_kucing_background">#FFF0F5</color>
+    <color name="splash_warung_senja_background">#FFE8CF</color>
+    <color name="splash_pantai_santai_background">#E6F6FB</color>
+    <color name="splash_arcade_retro_background">#EAF4D3</color>
+    <color name="splash_batik_sogan_background">#F3E3C3</color>
+    <color name="splash_sawah_teduh_background">#E9F2DC</color>
+    <color name="splash_langit_candi_background">#E8E3F3</color>
+    <color name="splash_sakura_pink_background">#FFE8F1</color>
+    <color name="splash_samurai_kumo_background">#0D0E11</color>
     <color name="notification_color">#FF6B5A</color>
 </resources>

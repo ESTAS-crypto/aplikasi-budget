@@ -12,6 +12,7 @@ import '../../../core/group/services/group_auth_service.dart';
 import '../../../core/group/services/group_game_service.dart';
 import '../../../core/group/widgets/member_avatar.dart';
 import '../../../core/group/widgets/group_important_dialog.dart';
+import '../../../core/group/widgets/group_go_to_notes_button.dart';
 import '../../../core/painters/sticker_icons.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/utils/rupiah_formatter.dart';
@@ -19,6 +20,8 @@ import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/in_app_toast.dart';
 import '../../../core/widgets/pop_reveal.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
+import '../../../core/widgets/themed_progress_bar.dart';
 
 enum _CoinSide { gambar, angka }
 
@@ -241,33 +244,48 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
     });
 
     // Tulis hasil permainan & klaim sesi grup
-    final claimResult = await gameService.claimSessionAndWriteResult(
-      gid: group.id,
-      game: 'coin',
-      amount: _currentAmount,
-      detail: {
-        'coin_base': group.coinBase > 0 ? group.coinBase : 50000,
-        'flips': _history.map((h) => h.toJson()).toList(),
-        'flip_count': _flipCount,
-        'amount': _currentAmount,
-      },
-    );
-
-    // Lepas kunci giliran
-    if (_heldTurnLock) {
-      await gameService.releaseCoinTurn(gid: group.id, uid: myUid);
-      _heldTurnLock = false;
-    }
-
-    if (!mounted) return;
-
-    if (!claimResult.success) {
-      InAppToast.show(context, message: claimResult.message);
-    } else {
-      InAppToast.show(
-        context,
-        message: 'Budget grup ditentukan: ${RupiahFormatter.format(_currentAmount)}!',
+    try {
+      final claimResult = await gameService.claimSessionAndWriteResult(
+        gid: group.id,
+        game: 'coin',
+        amount: _currentAmount,
+        detail: {
+          'coin_base': group.coinBase > 0 ? group.coinBase : 50000,
+          'flips': _history.map((h) => h.toJson()).toList(),
+          'flip_count': _flipCount,
+          'amount': _currentAmount,
+        },
       );
+
+      // Lepas kunci giliran
+      if (_heldTurnLock) {
+        await gameService.releaseCoinTurn(gid: group.id, uid: myUid);
+        _heldTurnLock = false;
+      }
+
+      if (!mounted) return;
+
+      if (!claimResult.success) {
+        setState(() {
+          _isFinished = false;
+        });
+        InAppToast.show(context, message: claimResult.message);
+      } else {
+        InAppToast.show(
+          context,
+          message: 'Budget grup ditentukan: ${RupiahFormatter.format(_currentAmount)}!',
+        );
+      }
+    } catch (_) {
+      if (_heldTurnLock) {
+        await gameService.releaseCoinTurn(gid: group.id, uid: myUid);
+        _heldTurnLock = false;
+      }
+      if (!mounted) return;
+      setState(() {
+        _isFinished = false;
+      });
+      InAppToast.show(context, message: 'Gagal menyimpan hasil koin. Coba lagi.');
     }
   }
 
@@ -297,8 +315,9 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
     );
 
     if (group == null) {
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.games,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -345,8 +364,9 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
     final currentBudget = session?.budget ?? (_hasStarted ? _currentAmount : 0);
     final isCoinClaimed = (session != null && session.budget > 0);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -436,6 +456,10 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
                 myName: myName,
                 session: session,
               ),
+              if (session != null && session.budget > 0) ...[
+                const SizedBox(height: 10),
+                GroupGoToNotesButton(groupId: group.id),
+              ],
             ],
           ),
         ),
@@ -871,14 +895,18 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Budget grup untuk date ini',
-              style: t.buttonSmall.copyWith(
-                fontSize: 12.5,
-                fontWeight: t.weightExtraBold,
-                color: t.ink,
+            Expanded(
+              child: Text(
+                'Budget grup untuk date ini',
+                style: t.buttonSmall.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: t.weightExtraBold,
+                  color: t.ink,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
+            const SizedBox(width: 8),
             Text(
               RupiahFormatter.format(budget),
               style: t.buttonSmall.copyWith(
@@ -890,25 +918,16 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
           ],
         ),
         const SizedBox(height: 5),
-        Container(
+        ThemedProgressBar(
+          progress: budget > 0 ? 1.0 : 0.0,
+          fillColor: t.success,
           height: 14,
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: t.borderColor, width: t.borderWidth),
-          ),
-          child: FractionallySizedBox(
-            alignment: Alignment.centerLeft,
-            widthFactor: budget > 0 ? 1.0 : 0.0,
-            child: Container(
-              decoration: BoxDecoration(
-                color: t.success,
-                border: Border(
-                  right: BorderSide(color: t.borderColor, width: t.borderWidth),
-                ),
-              ),
-            ),
-          ),
+          borderRadius: t.progressStyle == PutarProgressStyle.segmentedBlocks
+              ? t.cardRadius
+              : 9,
+          borderWidth: t.borderWidth,
+          borderColor: t.borderColor,
+          showFillRightBorder: true,
         ),
         const SizedBox(height: 4),
         Text(
@@ -989,7 +1008,6 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
             StickerButton.large(
               text: 'AKHIRI DATE GRUP',
               backgroundColor: t.secondary,
-              textColor: t.ink,
               borderColor: t.borderColor,
               onPressed: () => _confirmEndSession(group),
             ),
@@ -1026,7 +1044,6 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
       return StickerButton.large(
         text: 'LEMPAR KOIN',
         backgroundColor: t.primary,
-        textColor: t.ink,
         borderColor: t.borderColor,
         onPressed: _isFlipping ? null : () => _flip(group, canPlay, isLocked, myUid, myName),
       );
@@ -1041,7 +1058,6 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
               height: 58,
               borderRadius: t.pillButtonRadius,
               backgroundColor: _isFlipping ? t.surface : t.primary,
-              textColor: t.ink,
               borderColor: t.borderColor,
               text: 'LEMPAR LAGI',
               onPressed: _isFlipping ? null : () => _flip(group, canPlay, isLocked, myUid, myName),
@@ -1053,7 +1069,6 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
               height: 58,
               borderRadius: t.pillButtonRadius,
               backgroundColor: _isFlipping ? t.surface : t.success,
-              textColor: t.ink,
               borderColor: t.borderColor,
               text: 'AMBIL',
               onPressed: _isFlipping ? null : () => _takeBudget(group, myUid),
@@ -1067,7 +1082,6 @@ class _GroupCoinScreenState extends ConsumerState<GroupCoinScreen>
     return StickerButton.large(
       text: 'AMBIL BUDGET (${RupiahFormatter.format(_currentAmount)})',
       backgroundColor: t.success,
-      textColor: t.ink,
       borderColor: t.borderColor,
       onPressed: _isFlipping ? null : () => _takeBudget(group, myUid),
     );

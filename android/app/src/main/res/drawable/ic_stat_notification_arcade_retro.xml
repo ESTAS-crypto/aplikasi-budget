@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Koin pixel 12x12 diskalakan 2x dengan potongan slot kilau -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6,2 H18 V4 H20 V6 H22 V18 H20 V20 H18 V22 H6 V20 H4 V18 H2 V6 H4 V4 H6 Z M6,6 V10 H8 V6 Z M10,11 V15 H14 V11 Z" />
+</vector>

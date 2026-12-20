@@ -17,6 +17,7 @@ import '../../core/utils/sound_service.dart';
 import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/sticker_card.dart';
 import '../../core/widgets/sticker_snackbar.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../data/database_provider.dart';
 
 /// Layar 11: Pilih Permainan (Games Hub)
@@ -104,8 +105,9 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
             ? ref.read(groupServiceProvider).getLocalGroup(activeGroupId)
             : null);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -122,7 +124,9 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isGroupMode ? 'Main bareng teman di grup' : 'Malam ini mau main apa?',
+                          isGroupMode
+                              ? 'Main bareng teman di grup'
+                              : t.text(PutarCopyKeys.gamesSubtitle),
                           style: t.bodyMedium.copyWith(
                             fontWeight: t.weightBold,
                             color: t.textSecondary,
@@ -131,7 +135,9 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          isGroupMode ? 'Permainan Grup' : 'Pilih permainan',
+                          isGroupMode
+                              ? 'Permainan Grup'
+                              : t.text(PutarCopyKeys.gamesHeader),
                           style: t.displayMedium.copyWith(
                             fontSize: 30,
                             fontWeight: t.weightExtraBold,
@@ -461,7 +467,6 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
                         StickerButton.large(
                           text: 'BUAT ATAU GABUNG GRUP',
                           backgroundColor: t.success,
-                          textColor: t.ink,
                           onPressed: () {
                             context.push('/group/join-or-create');
                           },
@@ -624,7 +629,7 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          'Acak aja, serahkan ke aplikasi',
+                          t.text(PutarCopyKeys.gamesRandomButton),
                           style: t.buttonLarge.copyWith(
                             color: t.bg,
                             fontSize: 16,
@@ -1099,7 +1104,6 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
               StickerButton.large(
                 text: 'MAINKAN PUTAR RODA BERSAMA',
                 backgroundColor: t.success,
-                textColor: t.ink,
                 onPressed: () {
                   Navigator.of(ctx).pop();
                   ref.read(appScopeProvider.notifier).state = AppScope.grup;
@@ -1110,7 +1114,6 @@ class _GamesHubScreenState extends ConsumerState<GamesHubScreen>
               StickerButton.large(
                 text: 'MENGERTI',
                 backgroundColor: t.surface,
-                textColor: t.ink,
                 borderColor: t.ink,
                 onPressed: () => Navigator.of(ctx).pop(),
               ),

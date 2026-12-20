@@ -7,6 +7,7 @@ import '../../../core/group/services/group_service.dart';
 import '../../../core/group/services/group_notification_settings_service.dart';
 import '../../../core/group/widgets/setting_toggle.dart';
 import '../../../core/painters/sticker_icons.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../../features/notifications/notification_service.dart';
 
 /// Layar 44: Pengaturan Notifikasi Grup (Grup7.dc.html)
@@ -24,8 +25,9 @@ class GroupNotificationScreen extends ConsumerWidget {
     final settings = ref.watch(groupNotificationSettingsProvider(gid));
     final notifier = ref.read(groupNotificationSettingsProvider(gid).notifier);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.settings,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),

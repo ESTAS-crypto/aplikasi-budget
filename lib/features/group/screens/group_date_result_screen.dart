@@ -14,10 +14,12 @@ import '../../../core/group/models/group_note_model.dart';
 import '../../../core/group/painters/group_icons_painter.dart';
 import '../../../core/group/services/group_auth_service.dart';
 import '../../../core/group/services/group_service.dart';
-import '../../../core/painters/confetti_painter.dart';
-import '../../../core/painters/mochi_painter.dart';
 import '../../../core/painters/sticker_icons.dart';
+import '../../../core/painters/theme_celebration_painter.dart';
+import '../../../core/painters/theme_mascot_painter.dart';
 import '../../../core/theme/putar_theme.dart';
+import '../../../core/widgets/sticker_card.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../../core/utils/indonesian_date_formatter.dart';
 import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
@@ -285,7 +287,7 @@ class _GroupDateResultScreenState extends ConsumerState<GroupDateResultScreen>
 
     final isPassed = effectiveTotalSpent <= effectiveBudget;
     final diff = (effectiveBudget - effectiveTotalSpent).abs();
-    final bgColor = isPassed ? t.success : t.softDangerBg;
+    final bgColor = isPassed ? t.resultPassBackground : t.softDangerBg;
 
     final effectiveDate = widget.sessionDate ??
         resolvedSession?.startedAt ??
@@ -338,16 +340,15 @@ class _GroupDateResultScreenState extends ConsumerState<GroupDateResultScreen>
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding = screenWidth < 340 ? 16.0 : 20.0;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: bgColor,
+      watermarkSlot: isPassed ? PutarWatermarkKeys.pass : PutarWatermarkKeys.fail,
       body: Stack(
         children: [
           if (isPassed && !disableAnimations)
-            Positioned.fill(
+            const Positioned.fill(
               child: IgnorePointer(
-                child: t.celebration == PutarCelebrationStyle.hearts
-                    ? const HeartConfettiField(particleCount: 28)
-                    : const ConfettiField(particleCount: 28),
+                child: ThemeCelebrationField(particleCount: 28),
               ),
             ),
           SafeArea(
@@ -420,19 +421,29 @@ class _GroupDateResultScreenState extends ConsumerState<GroupDateResultScreen>
                           header: true,
                           label: isPassed
                               ? 'Lolos budget! Grup hemat ${RupiahFormatter.format(diff)}'
-                              : '${t.text(PutarCopyKeys.budgetOverAmount, params: {'amount': RupiahFormatter.format(diff).replaceFirst('Rp', '')})}, total terpakai ${RupiahFormatter.format(effectiveTotalSpent)}',
+                              : '${t.resultFailUsesAmount ? t.text(PutarCopyKeys.resultFailTitle, params: {'amount': RupiahFormatter.format(diff).replaceFirst('Rp', '')}) : t.text(PutarCopyKeys.budgetOverAmount, params: {'amount': RupiahFormatter.format(diff).replaceFirst('Rp', '')})}, total terpakai ${RupiahFormatter.format(effectiveTotalSpent)}',
                           child: Column(
                             children: [
                               Text(
                                 isPassed
-                                    ? 'Lolos budget!'
-                                    : t.text(
-                                        PutarCopyKeys.budgetOverAmount,
-                                        params: {
-                                          'amount': RupiahFormatter.format(diff)
-                                              .replaceFirst('Rp', ''),
-                                        },
-                                      ),
+                                    ? t.text(PutarCopyKeys.resultPassTitle)
+                                    : t.resultFailUsesAmount
+                                        ? t.text(
+                                            PutarCopyKeys.resultFailTitle,
+                                            params: {
+                                              'amount':
+                                                  RupiahFormatter.format(diff)
+                                                      .replaceFirst('Rp', ''),
+                                            },
+                                          )
+                                        : t.text(
+                                            PutarCopyKeys.budgetOverAmount,
+                                            params: {
+                                              'amount':
+                                                  RupiahFormatter.format(diff)
+                                                      .replaceFirst('Rp', ''),
+                                            },
+                                          ),
                                 textAlign: TextAlign.center,
                                 style: t.displayLarge.copyWith(
                                   fontSize: isPassed ? 34 : 26,
@@ -445,7 +456,11 @@ class _GroupDateResultScreenState extends ConsumerState<GroupDateResultScreen>
                               Text(
                                 isPassed
                                     ? 'Grup hemat'
-                                    : 'Gak apa-apa, catat dan putar lagi minggu depan',
+                                    : t.resultFailUsesAmount
+                                        ? t.text(
+                                            PutarCopyKeys.resultFailFooter,
+                                          )
+                                        : 'Gak apa-apa, catat dan putar lagi minggu depan',
                                 textAlign: TextAlign.center,
                                 style: t.bodyMedium.copyWith(
                                   fontSize: isPassed ? 16 : 14,
@@ -628,36 +643,6 @@ class _GroupDateResultScreenState extends ConsumerState<GroupDateResultScreen>
     required bool isPassed,
     required bool disableAnimations,
   }) {
-    if (t.mascot == PutarMascotKind.mochi) {
-      final mochi = MochiWidget(
-        size: 124,
-        expression: isPassed ? MochiExpression.happy : MochiExpression.sad,
-        animate: !disableAnimations,
-      );
-      if (disableAnimations) {
-        return FadeTransition(
-          opacity: _stampController,
-          child: mochi,
-        );
-      }
-      return AnimatedBuilder(
-        animation: _stampController,
-        builder: (context, child) {
-          final jumpDy = isPassed
-              ? -12.0 * math.sin(_stampController.value * math.pi).clamp(0.0, 1.0)
-              : 0.0;
-          return Transform.translate(
-            offset: Offset(0, jumpDy),
-            child: Transform.scale(
-              scale: _stampScale.value,
-              child: child,
-            ),
-          );
-        },
-        child: mochi,
-      );
-    }
-
     final badge = Container(
       width: 110,
       height: 110,
@@ -691,28 +676,14 @@ class _GroupDateResultScreenState extends ConsumerState<GroupDateResultScreen>
       ),
     );
 
-    if (disableAnimations) {
-      return FadeTransition(
-        opacity: _stampController,
-        child: Transform.rotate(
-          angle: -6.0 * math.pi / 180.0,
-          child: badge,
-        ),
-      );
-    }
-
-    return AnimatedBuilder(
-      animation: _stampController,
-      builder: (context, child) {
-        return Transform.rotate(
-          angle: _stampRotation.value,
-          child: Transform.scale(
-            scale: _stampScale.value,
-            child: child,
-          ),
-        );
-      },
-      child: badge,
+    return ThemeResultHero(
+      isPassed: isPassed,
+      mascotSize: 124,
+      progressAnimation: _stampController,
+      scaleAnimation: _stampScale,
+      rotationAnimation: _stampRotation,
+      disableAnimations: disableAnimations,
+      fallbackBadge: badge,
     );
   }
 
@@ -805,20 +776,12 @@ class _ResultNeoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.putarTheme;
-    return Container(
+    return StickerCard(
+      backgroundColor: t.surface,
+      borderRadius: t.cardRadius,
+      borderWidth: t.borderWidth,
       padding: padding,
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: t.ink, width: t.borderWidth),
-        boxShadow: [
-          BoxShadow(
-            color: t.shadowColor,
-            offset: t.standardShadowOffset,
-            blurRadius: 0,
-          ),
-        ],
-      ),
+      doubleFrameInArcade: true,
       child: child,
     );
   }
@@ -971,7 +934,7 @@ class _ResultActionButton extends StatelessWidget {
                   style: t.buttonLarge.copyWith(
                     fontSize: 15,
                     fontWeight: t.weightExtraBold,
-                    color: t.ink,
+                    color: t.textOn(backgroundColor),
                   ),
                 ),
               ),

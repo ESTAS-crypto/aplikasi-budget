@@ -11,6 +11,7 @@ import '../../core/theme/putar_theme.dart';
 import '../../core/painters/sticker_icons.dart';
 import '../../core/widgets/sticker_card.dart';
 import '../../core/widgets/sticker_chip.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../core/utils/rupiah_formatter.dart';
 import '../../core/utils/indonesian_date_formatter.dart';
 import '../../core/utils/sound_service.dart';
@@ -34,8 +35,9 @@ class HistoryScreen extends ConsumerWidget {
     final dates = finishedDatesAsync.value ?? [];
     final t = context.putarTheme;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.history,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -406,7 +408,6 @@ class _DateHistoryCard extends ConsumerWidget {
                 StickerChip(
                   label: isPassed ? 'Lolos' : 'Lewat ${RupiahFormatter.formatRb(diff)}',
                   backgroundColor: isPassed ? t.success : t.danger,
-                  textColor: t.ink,
                   borderColor: t.ink,
                   borderWidth: t.subtleBorderWidth,
                 ),

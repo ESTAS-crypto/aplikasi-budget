@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../painters/gloss_painter.dart';
 import '../theme/putar_theme.dart';
 import '../utils/sound_service.dart';
 
@@ -116,6 +117,14 @@ class _StickerButtonState extends State<StickerButton>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Denyut 2.6s mengikuti motionScale tema (20% lebih lambat untuk Bk/Sw/Lc).
+    _pulseController?.duration =
+        context.putarTheme.scaleDuration(const Duration(milliseconds: 2600));
+  }
+
+  @override
   void didUpdateWidget(covariant StickerButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.onPressed == null && _isPressed) {
@@ -131,7 +140,12 @@ class _StickerButtonState extends State<StickerButton>
 
   void _handleTapDown(TapDownDetails details) {
     if (widget.onPressed == null) return;
-    HapticFeedback.selectionClick();
+    final t = context.putarTheme;
+    if (t.lightHaptics) {
+      HapticFeedback.lightImpact();
+    } else {
+      HapticFeedback.selectionClick();
+    }
     SoundService.instance.play(Sfx.uiTap);
     setState(() => _isPressed = true);
   }
@@ -151,7 +165,7 @@ class _StickerButtonState extends State<StickerButton>
   Widget build(BuildContext context) {
     final t = context.putarTheme;
     final effectiveBg = widget.backgroundColor ?? t.primary;
-    final effectiveText = widget.textColor ?? t.ink;
+    final effectiveText = widget.textColor ?? t.textOn(effectiveBg);
     final effectiveBorder = widget.borderColor ?? t.borderColor;
     final effectiveShadowColor = widget.shadowColor ?? t.shadowColor;
     final effectiveBorderWidth = widget.borderWidth ?? t.borderWidth;
@@ -178,6 +192,60 @@ class _StickerButtonState extends State<StickerButton>
           ),
         );
 
+    final hasGloss = t.buttonGlossOpacity > 0;
+    final hasHighlight = t.buttonHighlightColor != null;
+    if (hasGloss || hasHighlight) {
+      buttonContent = Stack(
+        fit: StackFit.expand,
+        children: [
+          if (hasGloss)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: TopGlossPainter(
+                    radius: effectiveRadius,
+                    borderWidth: effectiveBorderWidth,
+                    opacity: t.buttonGlossOpacity,
+                  ),
+                ),
+              ),
+            ),
+          if (hasHighlight)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: InnerTopHighlightPainter(
+                    color: t.buttonHighlightColor!,
+                    radius: effectiveRadius,
+                    inset: effectiveBorderWidth,
+                    height: 3,
+                  ),
+                ),
+              ),
+            ),
+          Center(child: buttonContent),
+        ],
+      );
+    }
+
+    final shadows = <BoxShadow>[
+      BoxShadow(
+        color: effectiveShadowColor,
+        offset: currentOffset,
+        blurRadius: 0,
+        spreadRadius: 0,
+      ),
+    ];
+    if (t.glowColor != null) {
+      shadows.add(
+        BoxShadow(
+          color: t.glowColor!,
+          offset: t.glowOffset,
+          blurRadius: t.glowBlurRadius,
+        ),
+      );
+    }
+
     Widget button = Semantics(
       button: true,
       enabled: !isDisabled,
@@ -188,7 +256,7 @@ class _StickerButtonState extends State<StickerButton>
         onTapCancel: isDisabled ? null : _handleTapCancel,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+          duration: t.scaleDuration(const Duration(milliseconds: 120)),
           curve: Curves.easeInOut,
           transform: Matrix4.translationValues(translation.dx, translation.dy, 0),
           width: widget.width,
@@ -206,14 +274,7 @@ class _StickerButtonState extends State<StickerButton>
               color: effectiveBorder,
               width: effectiveBorderWidth,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: effectiveShadowColor,
-                offset: currentOffset,
-                blurRadius: 0,
-                spreadRadius: 0,
-              ),
-            ],
+            boxShadow: shadows,
           ),
           child: buttonContent,
         ),

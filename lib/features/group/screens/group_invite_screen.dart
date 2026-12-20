@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/painters/sticker_icons.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../../core/widgets/sticker_card.dart';
 import '../../../core/widgets/sticker_snackbar.dart';
 import '../../../core/group/models/group_model.dart';
@@ -196,8 +197,9 @@ class _GroupInviteScreenState extends ConsumerState<GroupInviteScreen> {
           });
         }
 
-        return Scaffold(
+        return PutarScaffold(
           backgroundColor: t.bg,
+          watermarkSlot: PutarWatermarkKeys.main,
           appBar: AppBar(
             backgroundColor: t.bg,
             elevation: 0,

@@ -19,6 +19,7 @@ import '../../../core/group/widgets/sync_badge.dart';
 import '../../../core/group/widgets/sync_strip.dart';
 import '../../../core/painters/sticker_icons.dart';
 import '../../../core/theme/putar_theme.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../../core/utils/indonesian_date_formatter.dart';
 import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
@@ -216,8 +217,9 @@ class _GroupDateDetailScreenState extends ConsumerState<GroupDateDetailScreen> {
     final members = membersAsync.valueOrNull ?? [];
 
     if (rawSession == null) {
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.history,
         body: SafeArea(
           child: Padding(
             padding: EdgeInsets.fromLTRB(horizontalPad, 20, horizontalPad, 16),
@@ -253,8 +255,9 @@ class _GroupDateDetailScreenState extends ConsumerState<GroupDateDetailScreen> {
     final isOffline = ref.watch(groupOfflineModeProvider);
     final hasPendingOrOffline = hasPendingWrites || isOffline;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.history,
       body: SafeArea(
         child: Column(
           children: [

@@ -4,10 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/resources/resource_pack_dialog.dart';
+import '../../../core/resources/resource_pack_models.dart';
+import '../../../core/resources/resource_pack_providers.dart';
+import '../../../core/resources/resource_pack_store.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/updates/app_update_dialog.dart';
+import '../../../core/updates/app_update_models.dart';
+import '../../../core/updates/app_update_providers.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/painters/sticker_icons.dart';
+import '../../../core/painters/theme_mascot_painter.dart';
 import '../../../core/group/services/group_service.dart';
 import '../../../core/group/services/group_auth_service.dart';
 import '../../../core/group/services/group_notification_settings_service.dart';
@@ -15,6 +23,8 @@ import '../../../core/group/widgets/setting_toggle.dart';
 import '../../../core/group/widgets/in_app_banner.dart';
 import '../../../core/group/widgets/group_important_dialog.dart';
 import '../../../core/group/widgets/scope_switcher.dart';
+import '../../../core/widgets/non_composited_horizontal_scroll.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../notifications/notification_service.dart';
 import '../widgets/bookmark_tab_bar.dart';
 import '../widgets/theme_preview_painters.dart';
@@ -41,14 +51,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   bool _fridayReminderEnabled = true;
   bool _isNotificationPermissionGranted = true;
+  bool _checkingUpdate = false;
+  String _currentAppVersion = '1.0.0';
+  bool _resourceDialogOpen = false;
+  int _resourcePackCount = 0;
+  int _resourceFileCount = 0;
   int _debugTapCount = 0;
+  Offset? _lastThemeTapOrigin;
 
   @override
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab.clamp(0, 1);
     _pageController = PageController(initialPage: _selectedTab);
+    _refreshResourcePackCounts();
     _loadInitialSettings();
+    _loadCurrentAppVersion();
+  }
+
+  void _refreshResourcePackCounts() {
+    _resourcePackCount = ResourcePackStore.instance.installedPackCount;
+    _resourceFileCount = ResourcePackStore.instance.overrideFileCount;
   }
 
   @override
@@ -115,6 +138,117 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       }
     }
+  }
+
+  Future<void> _loadCurrentAppVersion() async {
+    final service = ref.read(appUpdateServiceProvider);
+    final version = await service.getCurrentVersionName();
+    if (!mounted) return;
+    setState(() => _currentAppVersion = version);
+  }
+
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    SoundService.instance.play(Sfx.uiTap);
+    final service = ref.read(appUpdateServiceProvider);
+
+    if (!service.isConfigured) {
+      await showAppUpdateMessageDialog(
+        context,
+        title: 'Pembaruan belum diatur',
+        message: 'Alamat server pembaruan belum dikonfigurasi pada build ini. '
+            'Isi UPDATE_MANIFEST_URL saat membangun aplikasi.',
+      );
+      return;
+    }
+
+    setState(() => _checkingUpdate = true);
+    AppUpdateCheckResult result;
+    try {
+      result = await service.checkForUpdate();
+    } on AppUpdateException catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      await showAppUpdateMessageDialog(
+        context,
+        title: 'Gagal memeriksa pembaruan',
+        message: e.message,
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      await showAppUpdateMessageDialog(
+        context,
+        title: 'Gagal memeriksa pembaruan',
+        message: 'Terjadi kesalahan. Coba lagi nanti.',
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    if (result.updateAvailable && result.info != null) {
+      await showAppUpdateDialog(
+        context,
+        service: service,
+        info: result.info!,
+        currentVersionCode: result.currentVersionCode,
+        currentVersionName: result.currentVersionName,
+      );
+    } else {
+      await showAppUpdateMessageDialog(
+        context,
+        title: 'Sudah versi terbaru',
+        message: 'Kamu memakai Putar Jajan v${result.currentVersionName}. '
+            'Belum ada pembaruan baru.',
+      );
+    }
+  }
+
+  Future<void> _checkResourcePacks() async {
+    if (_resourceDialogOpen) return;
+    SoundService.instance.play(Sfx.uiTap);
+    final service = ref.read(resourcePackSyncServiceProvider);
+
+    if (!service.isConfigured) {
+      await showAppUpdateMessageDialog(
+        context,
+        title: 'Konten belum diatur',
+        message: 'Alamat katalog konten belum dikonfigurasi pada build ini. '
+            'Isi RESOURCE_MANIFEST_URL saat membangun aplikasi.',
+      );
+      return;
+    }
+
+    setState(() => _resourceDialogOpen = true);
+    ResourcePackSyncResult? result;
+    try {
+      result = await showResourcePackSyncDialog(context, service: service);
+    } catch (_) {
+      result = null;
+    }
+    if (!mounted) return;
+
+    if (result != null && result.hasUpdates) {
+      try {
+        await SoundService.instance.refreshFromResourcePacks();
+      } catch (_) {}
+      if (!mounted) return;
+      InAppBanner.show(
+        context,
+        title: 'Konten baru terpasang',
+        subtitle:
+            '${result.updatedPacks.length} paket konten aktif tanpa pasang ulang.',
+        category: InAppBannerCategory.sessionEnd,
+      );
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _resourceDialogOpen = false;
+      _refreshResourcePackCounts();
+    });
   }
 
   void _showEditNameDialog() {
@@ -268,8 +402,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.putarTheme;
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.settings,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -431,24 +566,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    for (int i = 0; i < PutarTheme.allThemes.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildThemeMiniCard(
-                          context: context,
-                          t: t,
-                          option: PutarTheme.allThemes[i],
-                          isSelected:
-                              PutarTheme.allThemes[i].id == activeTheme.id,
+                const SizedBox(height: 2),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cardWidth =
+                        ((constraints.maxWidth - 12) / 2).clamp(112.0, 200.0);
+                    return NonCompositedHorizontalScroll(
+                      key: const ValueKey('settings_theme_scroll'),
+                      physics: const BouncingScrollPhysics(),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10, bottom: 4),
+                        child: Row(
+                          children: [
+                            for (int i = 0;
+                                i < PutarTheme.allThemes.length;
+                                i++) ...[
+                              if (i > 0) const SizedBox(width: 12),
+                              SizedBox(
+                                width: cardWidth,
+                                child: _buildThemeMiniCard(
+                                  context: context,
+                                  t: t,
+                                  option: PutarTheme.allThemes[i],
+                                  isSelected:
+                                      PutarTheme.allThemes[i].id ==
+                                          activeTheme.id,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ],
-                  ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 // Lihat Semua Tema Action -> Layar 22 (ThemeSelectionScreen)
                 GestureDetector(
                   onTap: () {
@@ -542,6 +694,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     },
                   ),
                 ),
+
+                // Toggle Musik latar (hanya tema yang memiliki bgm.wav)
+                if (activeTheme.hasBgm)
+                  _buildSettingRow(
+                    title: 'Musik latar',
+                    subtitle: 'Musik lembut tema selama bermain',
+                    trailing: SettingToggle(
+                      value: soundSettings.bgmEnabled,
+                      label: 'Musik latar',
+                      onChanged: (val) {
+                        soundNotifier.setBgmEnabled(val);
+                      },
+                    ),
+                  ),
 
                 // Slider Volume Efek
                 Padding(
@@ -744,6 +910,177 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 20),
+
+          // KARTU 5: PEMBARUAN APLIKASI
+          _buildNeoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Pembaruan aplikasi',
+                  style: t.titleMedium.copyWith(
+                    fontSize: 17,
+                    fontWeight: t.weightExtraBold,
+                    color: t.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Versi terpasang: v$_currentAppVersion',
+                  style: t.bodySmall.copyWith(
+                    fontSize: 12,
+                    fontWeight: t.weightMedium,
+                    color: t.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  key: const ValueKey('check_update_button'),
+                  onTap: _checkingUpdate ? null : _checkForUpdate,
+                  child: Container(
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.secondary,
+                      borderRadius: BorderRadius.circular(t.chipRadius),
+                      border: Border.all(
+                        color: t.ink,
+                        width: t.subtleBorderWidth,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: t.shadowColor,
+                          offset: t.miniShadowOffset,
+                          blurRadius: 0,
+                        ),
+                      ],
+                    ),
+                    child: _checkingUpdate
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: t.textOn(t.secondary),
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CustomPaint(
+                                    size: const Size(16, 16),
+                                    painter: CustomSyncIconPainter(
+                                      color: t.textOn(t.secondary),
+                                      strokeWidth: 2.2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Cek pembaruan',
+                                    style: t.buttonSmall.copyWith(
+                                      fontSize: 13,
+                                      fontWeight: t.weightExtraBold,
+                                      color: t.textOn(t.secondary),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // KARTU 6: KONTEN TAMBAHAN (RESOURCE PACK ALA ML)
+          _buildNeoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Konten tambahan',
+                  style: t.titleMedium.copyWith(
+                    fontSize: 17,
+                    fontWeight: t.weightExtraBold,
+                    color: t.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _resourceFileCount > 0
+                      ? 'Aktif: $_resourceFileCount berkas dari '
+                          '$_resourcePackCount paket konten diunduh tanpa '
+                          'pasang ulang APK.'
+                      : 'Unduh paket suara & konten dari server langsung di '
+                          'dalam aplikasi tanpa pasang ulang APK.',
+                  style: t.bodySmall.copyWith(
+                    fontSize: 12,
+                    fontWeight: t.weightMedium,
+                    color: t.textSecondary,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  key: const ValueKey('check_resource_pack_button'),
+                  onTap: _resourceDialogOpen ? null : _checkResourcePacks,
+                  child: Container(
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.surface,
+                      borderRadius: BorderRadius.circular(t.chipRadius),
+                      border: Border.all(
+                        color: t.ink,
+                        width: t.subtleBorderWidth,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: t.shadowColor,
+                          offset: t.miniShadowOffset,
+                          blurRadius: 0,
+                        ),
+                      ],
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CustomPaint(
+                              size: const Size(16, 16),
+                              painter: CustomSyncIconPainter(
+                                color: t.ink,
+                                strokeWidth: 2.2,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Cek konten',
+                              style: t.buttonSmall.copyWith(
+                                fontSize: 13,
+                                fontWeight: t.weightExtraBold,
+                                color: t.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
 
           // Info Versi Aplikasi (Ketuk untuk Observabilitas Notifikasi)
           Center(
@@ -1216,21 +1553,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     required PutarTheme option,
     required bool isSelected,
   }) {
-    final previewPainter = option.mascot == PutarMascotKind.mochi
-        ? (option.id == PutarTheme.kucingManis.id
-            ? const KucingManisPainter() as CustomPainter
-            : null)
-        : PasarMalamWheelPainter.fromTheme(option);
+    final CustomPainter previewPainter = switch (option.mascot) {
+      PutarMascotKind.mochi => const KucingManisPainter(),
+      PutarMascotKind.buMangkok ||
+      PutarMascotKind.kepi ||
+      PutarMascotKind.pixelCoin ||
+      PutarMascotKind.siKendi ||
+      PutarMascotKind.siCaping ||
+      PutarMascotKind.siLentera ||
+      PutarMascotKind.hanaChan ||
+      PutarMascotKind.siKabuto =>
+        mascotPainterForTheme(option) ??
+            PasarMalamWheelPainter.fromTheme(option),
+      null => PasarMalamWheelPainter.fromTheme(option),
+    };
 
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final animDuration =
         disableAnimations ? Duration.zero : const Duration(milliseconds: 420);
-    Offset? tapOrigin;
 
     return GestureDetector(
       key: ValueKey('settings_theme_card_${option.id}'),
-      onTapDown: (details) => tapOrigin = details.globalPosition,
+      onTapDown: (details) => _lastThemeTapOrigin = details.globalPosition,
       onTap: () async {
         SoundService.instance.play(Sfx.uiTap);
         if (isSelected) {
@@ -1245,7 +1590,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         }
         await ref
             .read(themeControllerProvider.notifier)
-            .setTheme(option, origin: tapOrigin);
+            .setTheme(option, origin: _lastThemeTapOrigin);
         if (!context.mounted) return;
         InAppBanner.show(
           context,
@@ -1283,17 +1628,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 SizedBox(
                   height: 56,
                   child: Center(
-                    child: previewPainter != null
-                        ? SizedBox(
-                            width: 54,
-                            height: 54,
-                            child: CustomPaint(painter: previewPainter),
-                          )
-                        : ThemePreviewThumbnail(
-                            themeOption: option,
-                            size: 54,
-                            animate: false,
-                          ),
+                    child: SizedBox(
+                      width: 54,
+                      height: 54,
+                      child: CustomPaint(painter: previewPainter),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 6),

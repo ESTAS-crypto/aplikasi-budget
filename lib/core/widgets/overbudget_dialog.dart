@@ -88,15 +88,23 @@ Future<bool?> showOverbudgetDialog(
                     padding: const EdgeInsets.all(16),
                     child: CustomPaint(
                       painter: CustomWarningIconPainter(
-                        color: t.ink,
-                        markColor: t.ink,
+                        color: t.textOn(t.danger),
+                        markColor: t.textOn(t.danger),
                         strokeWidth: 3.0,
                       ),
                     ),
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    t.text(PutarCopyKeys.budgetOverShort),
+                    t.resultFailUsesAmount
+                        ? t.text(
+                            PutarCopyKeys.budgetOverAmount,
+                            params: {
+                              'amount': RupiahFormatter.format(excessAmount)
+                                  .replaceFirst('Rp', ''),
+                            },
+                          )
+                        : t.text(PutarCopyKeys.budgetOverShort),
                     style: t.displayMedium.copyWith(
                       fontSize: 26,
                       color: t.ink,
@@ -105,7 +113,12 @@ Future<bool?> showOverbudgetDialog(
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Jajan ini bikin kamu lewat budget sebesar ${RupiahFormatter.format(excessAmount)}. Mau tetap dicatat?',
+                    t.text(
+                      PutarCopyKeys.overBudgetDialogBody,
+                      params: {
+                        'amount': RupiahFormatter.format(excessAmount),
+                      },
+                    ),
                     style: t.bodyMedium.copyWith(
                       color: t.textSecondary,
                       fontSize: 15,
@@ -119,7 +132,7 @@ Future<bool?> showOverbudgetDialog(
                     height: 50,
                     text: 'Catat tetap',
                     backgroundColor: t.danger,
-                    textColor: t.ink,
+                    textColor: t.textOn(t.danger),
                     onPressed: () => Navigator.of(ctx).pop(true),
                   ),
                   const SizedBox(height: 12),
@@ -129,7 +142,7 @@ Future<bool?> showOverbudgetDialog(
                     height: 50,
                     text: 'Hapus item',
                     backgroundColor: t.bg,
-                    textColor: t.ink,
+                    textColor: t.textOn(t.bg),
                     onPressed: () => Navigator.of(ctx).pop(false),
                   ),
                 ],

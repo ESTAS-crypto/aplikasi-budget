@@ -3,6 +3,7 @@ import '../theme/putar_theme.dart';
 import '../painters/sticker_icons.dart';
 import '../utils/rupiah_formatter.dart';
 import '../utils/sound_service.dart';
+import 'themed_progress_bar.dart';
 
 /// Controller & Helper untuk menampilkan Banner Notifikasi Atas 80% (Overlay)
 class InAppBanner {
@@ -185,25 +186,12 @@ class _BannerWidgetState extends State<_BannerWidget>
                     ),
                     const SizedBox(height: 12),
                     // Bar mini progres berborder ink
-                    Container(
+                    ThemedProgressBar(
+                      progress: progress,
+                      fillColor: t.danger,
                       height: 14,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: t.surface,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: t.borderColor,
-                          width: t.subtleBorderWidth,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: progress,
-                        child: Container(
-                          color: t.danger,
-                        ),
-                      ),
+                      borderRadius: 7,
+                      borderWidth: t.subtleBorderWidth,
                     ),
                   ],
                 ),

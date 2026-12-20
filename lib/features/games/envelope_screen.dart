@@ -13,6 +13,7 @@ import '../../core/utils/sound_service.dart';
 import '../../core/widgets/pop_reveal.dart';
 import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/sticker_card.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../data/database_provider.dart';
 import '../../data/game_pool_repository.dart';
 import '../notifications/notification_service.dart';
@@ -220,8 +221,9 @@ class _EnvelopeScreenState extends ConsumerState<EnvelopeScreen>
     final activeDateAsync = ref.watch(activeDateStreamProvider);
     final activeDate = activeDateAsync.value;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -488,7 +490,6 @@ class _EnvelopeScreenState extends ConsumerState<EnvelopeScreen>
                 StickerButton.large(
                   text: 'Ambil Budget ${RupiahFormatter.format(_wonAmount!)}',
                   backgroundColor: t.secondary,
-                  textColor: t.ink,
                   onPressed: () => _startActiveDate(_wonAmount!),
                 ),
                 const SizedBox(height: 12),
@@ -501,7 +502,6 @@ class _EnvelopeScreenState extends ConsumerState<EnvelopeScreen>
                         ? 'MEMBUKA...'
                         : 'Kocok Lagi Ronde Ini',
                 backgroundColor: t.success,
-                textColor: t.ink,
                 onPressed: _isOpening
                     ? () {}
                     : _selectedIndex == null
@@ -515,7 +515,6 @@ class _EnvelopeScreenState extends ConsumerState<EnvelopeScreen>
                 height: 50,
                 borderRadius: 25,
                 backgroundColor: t.surface,
-                textColor: t.ink,
                 onPressed: () async {
                   SoundService.instance.play(Sfx.uiTap);
                   await context.push('/custom-wheel?game=envelope');

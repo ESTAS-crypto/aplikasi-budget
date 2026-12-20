@@ -33,7 +33,7 @@ class StickerChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.putarTheme;
     final effectiveBg = backgroundColor ?? t.accentPurple;
-    final effectiveText = textColor ?? t.ink;
+    final effectiveText = textColor ?? t.textOn(effectiveBg);
     final effectiveBorder = borderColor ?? t.borderColor;
     final effectiveBorderWidth = borderWidth ?? t.subtleBorderWidth;
 

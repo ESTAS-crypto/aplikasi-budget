@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="24"
+        android:translateY="24"
+        android:scaleX="0.6"
+        android:scaleY="0.6">
+        <!-- Uap mangkok -->
+        <path
+            android:strokeColor="#FF3A1F14"
+            android:strokeWidth="3.5"
+            android:strokeLineCap="round"
+            android:pathData="M30,26 Q25,19 30,12 M50,24 Q45,16 50,8 M70,26 Q65,19 70,12" />
+        <!-- Bayangan tepi sumpit -->
+        <path
+            android:strokeColor="#FF3A1F14"
+            android:strokeWidth="7.5"
+            android:strokeLineCap="round"
+            android:pathData="M66,46 L94,14 M74,48 L97,24" />
+        <!-- Sumpit hangat -->
+        <path
+            android:strokeColor="#FFF4A63A"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"
+            android:pathData="M66,46 L94,14 M74,48 L97,24" />
+        <!-- Badan mangkok -->
+        <path
+            android:fillColor="#FFFFF9F0"
+            android:pathData="M10,48 H90 Q90,84 50,90 Q10,84 10,48 Z" />
+        <!-- Garis merah bata Warung Senja -->
+        <path
+            android:fillColor="#FFE86E4B"
+            android:pathData="M10,48 H90 Q90,58 88,64 H12 Q10,58 10,48 Z" />
+        <!-- Outline luar mangkok -->
+        <path
+            android:strokeColor="#FF3A1F14"
+            android:strokeWidth="4"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M10,48 H90 Q90,84 50,90 Q10,84 10,48 Z" />
+        <!-- Bibir mangkok kunyit -->
+        <path
+            android:fillColor="#FFF4A63A"
+            android:strokeColor="#FF3A1F14"
+            android:strokeWidth="4"
+            android:pathData="M10,48 A40,9 0 1,0 90,48 A40,9 0 1,0 10,48 Z" />
+        <!-- Aksen isi hangat -->
+        <path
+            android:strokeColor="#FFE86E4B"
+            android:strokeWidth="2.8"
+            android:strokeLineCap="round"
+            android:pathData="M24,48 Q30,43 36,48 Q42,53 48,48 Q54,43 60,48 Q66,53 72,48" />
+        <!-- Pipi -->
+        <path
+            android:fillColor="#FFF7B7A3"
+            android:pathData="M22,77 A6,4 0 1,0 34,77 A6,4 0 1,0 22,77 Z M66,77 A6,4 0 1,0 78,77 A6,4 0 1,0 66,77 Z" />
+        <!-- Mata & kilau -->
+        <path
+            android:fillColor="#FF3A1F14"
+            android:pathData="M33.5,70 A4.5,4.5 0 1,0 42.5,70 A4.5,4.5 0 1,0 33.5,70 Z M57.5,70 A4.5,4.5 0 1,0 66.5,70 A4.5,4.5 0 1,0 57.5,70 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M38,68.5 A1.5,1.5 0 1,0 41,68.5 A1.5,1.5 0 1,0 38,68.5 Z M62,68.5 A1.5,1.5 0 1,0 65,68.5 A1.5,1.5 0 1,0 62,68.5 Z" />
+        <!-- Senyum -->
+        <path
+            android:strokeColor="#FF3A1F14"
+            android:strokeWidth="3.5"
+            android:strokeLineCap="round"
+            android:pathData="M43,78 Q50,85 57,78" />
+    </group>
+</vector>

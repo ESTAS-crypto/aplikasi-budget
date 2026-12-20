@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,10 +7,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'core/resources/resource_pack_config.dart';
+import 'core/resources/resource_pack_providers.dart';
+import 'core/resources/resource_pack_store.dart';
 import 'core/theme/app_icon_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/theme/theme_transition_overlay.dart';
+import 'core/updates/app_update_config.dart';
+import 'core/updates/app_update_dialog.dart';
+import 'core/updates/app_update_providers.dart';
 import 'core/utils/sound_service.dart';
 import 'core/supabase/supabase_config.dart';
 import 'core/group/services/group_auth_service.dart';
@@ -66,6 +74,14 @@ void main() async {
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
+
+  // Muat peta override resource pack agar jingle splash & audio langsung
+  // memakai konten terbaru yang sudah terunduh di sesi sebelumnya.
+  try {
+    await ResourcePackStore.instance
+        .load()
+        .timeout(const Duration(milliseconds: 400));
+  } catch (_) {}
 
   // Pra-inisialisasi Supabase dan jingle splash sebelum runApp
   // agar realtime aktif sejak frame 1 dan audio splash serentak (0 delay)
@@ -163,10 +179,15 @@ class PutarJajanApp extends ConsumerStatefulWidget {
   ConsumerState<PutarJajanApp> createState() => _PutarJajanAppState();
 }
 
-class _PutarJajanAppState extends ConsumerState<PutarJajanApp> {
+class _PutarJajanAppState extends ConsumerState<PutarJajanApp>
+    with WidgetsBindingObserver {
+  Timer? _autoUpdateTimer;
+  Timer? _autoResourceSyncTimer;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addObserver(NotificationCoordinator.instance);
     // Inisialisasi renderer bawaan NotificationCoordinator
     NotificationCoordinator.instance.setupDefaultRenderers(
@@ -183,10 +204,68 @@ class _PutarJajanAppState extends ConsumerState<PutarJajanApp> {
     // Tangani aksi navigasi dari notifikasi sistem Android
     NotificationService.instance.pendingNavigationRoute
         .addListener(_handleNotificationRoute);
+
+    _scheduleAutoUpdateCheck();
+    _scheduleAutoResourceSync();
+  }
+
+  /// Sinkronisasi resource pack (konten) otomatis & senyap setelah startup.
+  /// Bila ada paket baru, audio aktif langsung dimuat ulang tanpa install APK.
+  void _scheduleAutoResourceSync() {
+    final service = ref.read(resourcePackSyncServiceProvider);
+    if (!service.isConfigured) return;
+    _autoResourceSyncTimer = Timer(ResourcePackConfig.autoSyncDelay, () async {
+      try {
+        final result = await service.sync();
+        if (result.hasUpdates) {
+          await SoundService.instance.refreshFromResourcePacks();
+        }
+      } catch (_) {
+        // Kegagalan sinkronisasi konten otomatis tidak mengganggu pengguna.
+      }
+    });
+  }
+
+  /// Cek pembaruan otomatis sekali saat aplikasi dibuka (seperti game).
+  /// Bersifat senyap: kegagalan jaringan tidak mengganggu pengguna.
+  void _scheduleAutoUpdateCheck() {
+    final service = ref.read(appUpdateServiceProvider);
+    if (!service.isConfigured) return;
+    _autoUpdateTimer = Timer(AppUpdateConfig.autoCheckDelay, () async {
+      if (!mounted) return;
+      try {
+        final result = await service.checkForUpdate();
+        if (!mounted || !result.updateAvailable || result.info == null) {
+          return;
+        }
+        final dialogContext = rootNavigatorKey.currentContext;
+        if (dialogContext == null || !dialogContext.mounted) return;
+        await showAppUpdateDialog(
+          dialogContext,
+          service: service,
+          info: result.info!,
+          currentVersionCode: result.currentVersionCode,
+          currentVersionName: result.currentVersionName,
+          automatic: true,
+        );
+      } catch (_) {
+        // Pemeriksaan otomatis tidak menampilkan error.
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Aturan BGM 5: berhenti saat aplikasi ke latar/panggilan masuk, mulai
+    // kembali saat aplikasi kembali ke depan bila memenuhi syarat.
+    SoundService.instance.handleAppLifecycleState(state);
   }
 
   @override
   void dispose() {
+    _autoUpdateTimer?.cancel();
+    _autoResourceSyncTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     WidgetsBinding.instance.removeObserver(NotificationCoordinator.instance);
     NotificationService.instance.pendingNavigationRoute.removeListener(_handleNotificationRoute);
     super.dispose();

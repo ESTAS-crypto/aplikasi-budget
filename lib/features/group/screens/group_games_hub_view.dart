@@ -20,6 +20,7 @@ import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/sticker_button.dart';
 import '../../../core/widgets/in_app_toast.dart';
+import '../../../core/widgets/themed_decorations.dart';
 
 /// Layar 55 & 56: Home Grup - Pilih Permainan
 /// Sesuai acuan visual GGames.dc.html (Layar 55) & GGames2.dc.html (Layar 56)
@@ -121,8 +122,9 @@ class _GroupGamesHubViewState extends ConsumerState<GroupGamesHubView>
 
     // Bila belum ada grup aktif
     if (group == null) {
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.games,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
@@ -159,7 +161,6 @@ class _GroupGamesHubViewState extends ConsumerState<GroupGamesHubView>
                       StickerButton.large(
                         text: 'BUAT ATAU GABUNG GRUP',
                         backgroundColor: t.secondary,
-                        textColor: t.ink,
                         onPressed: () {
                           context.push('/group/join-or-create');
                         },
@@ -180,8 +181,9 @@ class _GroupGamesHubViewState extends ConsumerState<GroupGamesHubView>
     final canPlay = group.canUserPlay(myUid);
     final isFixedMode = group.budgetMode == 'fixed';
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -1088,7 +1090,6 @@ class _GroupGamesHubViewState extends ConsumerState<GroupGamesHubView>
               StickerButton.large(
                 text: 'AKHIRI DATE GRUP',
                 backgroundColor: t.secondary,
-                textColor: t.ink,
                 borderColor: t.borderColor,
                 onPressed: () => _showEndSessionPrompt(group),
               ),
@@ -1154,7 +1155,6 @@ class _GroupGamesHubViewState extends ConsumerState<GroupGamesHubView>
             StickerButton.large(
               text: 'AKHIRI DATE GRUP',
               backgroundColor: t.secondary,
-              textColor: t.ink,
               borderColor: t.borderColor,
               onPressed: () => _showEndSessionPrompt(group),
             ),

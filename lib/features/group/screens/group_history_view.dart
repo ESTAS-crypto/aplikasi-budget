@@ -20,6 +20,7 @@ import '../../../core/utils/indonesian_date_formatter.dart';
 import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
 
 /// Provider filter Riwayat Grup (Semua / Lolos / Lewat) agar tetap bertahan
 /// saat pengguna membuka Layar 63 lalu kembali ke Layar 62.
@@ -82,8 +83,9 @@ class _GroupHistoryViewState extends ConsumerState<GroupHistoryView> {
             ? groupService.getLocalGroup(activeGroupId)
             : null);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.history,
       body: SafeArea(
         child: group == null
             ? _buildNoGroupView(context, horizontalPad, unreadCount)

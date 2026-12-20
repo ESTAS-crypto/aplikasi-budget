@@ -9,6 +9,7 @@ import '../../core/painters/sticker_icons.dart';
 import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/in_app_toast.dart';
 import '../../core/widgets/overbudget_dialog.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../notifications/notification_service.dart';
 import '../../core/utils/sound_service.dart';
 import '../../core/notifications/notifications.dart';
@@ -43,8 +44,9 @@ class BrandSystemScreen extends StatelessWidget {
             {'name': 'Lemon', 'hex': '#B8E986', 'color': t.accentGreen},
           ];
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.settings,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -171,7 +173,7 @@ class BrandSystemScreen extends StatelessWidget {
                     const SizedBox(width: 20),
                     SizedBox(width: 24, height: 24, child: CustomPaint(painter: ReceiptNavPainter(color: t.ink, cutoutColor: t.surface, style: t.navIconStyle))),
                     const SizedBox(width: 20),
-                    SizedBox(width: 24, height: 24, child: CustomPaint(painter: HistoryNavPainter(color: t.ink, style: t.navIconStyle))),
+                    SizedBox(width: 24, height: 24, child: CustomPaint(painter: HistoryNavPainter(color: t.ink, cutoutColor: t.surface, style: t.navIconStyle))),
                   ],
                 ),
               ),
@@ -244,7 +246,6 @@ class BrandSystemScreen extends StatelessWidget {
                     height: 48,
                     text: 'Tes Toast Mint ("Roda siap diputar!")',
                     backgroundColor: t.success,
-                    textColor: t.ink,
                     onPressed: () {
                       InAppToast.show(context, message: t.text(PutarCopyKeys.wheelReady));
                     },
@@ -255,7 +256,6 @@ class BrandSystemScreen extends StatelessWidget {
                     height: 48,
                     text: 'Tes Banner Atas (Peringatan 80%)',
                     backgroundColor: t.secondary,
-                    textColor: t.ink,
                     onPressed: () {
                       NotificationCoordinator.instance.dispatch(
                         NotificationIntent.budget80(
@@ -275,7 +275,6 @@ class BrandSystemScreen extends StatelessWidget {
                     height: 48,
                     text: 'Tes Dialog Budget Lewat (100%+)',
                     backgroundColor: t.surface,
-                    textColor: t.ink,
                     onPressed: () {
                       showOverbudgetDialog(context, excessAmount: 12000);
                     },
@@ -286,7 +285,6 @@ class BrandSystemScreen extends StatelessWidget {
                     height: 48,
                     text: 'Tes Notifikasi Catat Jajan di HP Luar',
                     backgroundColor: t.accentPink,
-                    textColor: t.ink,
                     onPressed: () async {
                       await NotificationService.instance.showExpenseLoggedNotification(
                         itemName: 'Seblak Pedas',
@@ -306,7 +304,6 @@ class BrandSystemScreen extends StatelessWidget {
                     height: 48,
                     text: 'Kirim Notifikasi Status Bar (HP Luar)',
                     backgroundColor: t.accentPurple,
-                    textColor: t.ink,
                     onPressed: () async {
                       await NotificationService.instance.showOngoingDateNotification(
                         remainingBudget: 36000,

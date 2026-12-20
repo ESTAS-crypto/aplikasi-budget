@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/painters/nav_icons_painter.dart';
+import '../../../core/painters/sticker_icons.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/notifications/coordinator/notification_coordinator.dart';
 import '../../../core/notifications/models/notification_intent.dart';
@@ -55,7 +57,11 @@ class _NotificationDebugScreenState extends ConsumerState<NotificationDebugScree
         backgroundColor: t.surface,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: t.ink),
+          tooltip: 'Kembali',
+          icon: CustomPaint(
+            size: const Size(22, 22),
+            painter: CustomBackIconPainter(color: t.ink, strokeWidth: 2.8),
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
@@ -67,7 +73,10 @@ class _NotificationDebugScreenState extends ConsumerState<NotificationDebugScree
         ),
         actions: [
           IconButton(
-            icon: Icon(Icons.refresh, color: t.ink),
+            icon: CustomPaint(
+              size: const Size(22, 22),
+              painter: CustomSyncIconPainter(color: t.ink, strokeWidth: 2.4),
+            ),
             tooltip: 'Segarkan',
             onPressed: () {
               setState(() {});
@@ -75,7 +84,13 @@ class _NotificationDebugScreenState extends ConsumerState<NotificationDebugScree
             },
           ),
           IconButton(
-            icon: Icon(Icons.delete_sweep, color: t.danger),
+            icon: CustomPaint(
+              size: const Size(20, 20),
+              painter: CustomCloseIconPainter(
+                color: t.danger,
+                strokeWidth: 2.8,
+              ),
+            ),
             tooltip: 'Hapus Histori',
             onPressed: () async {
               coordinator.clearDecisionHistory();
@@ -157,7 +172,13 @@ class _NotificationDebugScreenState extends ConsumerState<NotificationDebugScree
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.notifications_off_outlined, size: 48, color: t.textSecondary),
+              CustomPaint(
+                size: const Size(48, 48),
+                painter: CustomBellIconPainter(
+                  color: t.textSecondary,
+                  strokeWidth: 2.2,
+                ),
+              ),
               const SizedBox(height: 12),
               Text(
                 'Belum Ada Keputusan',
@@ -307,7 +328,14 @@ class _NotificationDebugScreenState extends ConsumerState<NotificationDebugScree
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.table_rows_outlined, size: 48, color: t.textSecondary),
+              CustomPaint(
+                size: const Size(48, 48),
+                painter: ReceiptNavPainter(
+                  color: t.textSecondary,
+                  cutoutColor: t.bg,
+                  style: t.iconStyle,
+                ),
+              ),
               const SizedBox(height: 12),
               Text(
                 'Tabel Notified Kosong',

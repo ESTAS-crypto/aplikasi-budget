@@ -17,6 +17,70 @@
         <item name="android:windowSplashScreenBackground">#FFF0F5</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/android12splash_kucing</item>
     </style>
+    <style name="LaunchThemeWarungSenja" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#FFE8CF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_warung_senja_foreground</item>
+    </style>
+    <style name="LaunchThemePantaiSantai" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#E6F6FB</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_pantai_santai_foreground</item>
+    </style>
+    <style name="LaunchThemeArcadeRetro" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#EAF4D3</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_arcade_retro_foreground</item>
+    </style>
+    <style name="LaunchThemeBatikSogan" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#F3E3C3</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_batik_sogan_foreground</item>
+    </style>
+    <style name="LaunchThemeSawahTeduh" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#E9F2DC</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_sawah_teduh_foreground</item>
+    </style>
+    <style name="LaunchThemeLangitCandi" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#E8E3F3</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_langit_candi_foreground</item>
+    </style>
+    <style name="LaunchThemeSakuraPink" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#FFE8F1</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_sakura_pink_foreground</item>
+    </style>
+    <style name="LaunchThemeSamuraiKumo" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">#0D0E11</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_samurai_kumo_foreground</item>
+    </style>
     <!-- Theme applied to the Android Window as soon as the process has started.
          This theme determines the color of the Android Window while your
          Flutter UI initializes, as well as behind your Flutter UI while its

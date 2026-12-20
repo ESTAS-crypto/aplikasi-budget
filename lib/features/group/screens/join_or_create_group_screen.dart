@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../../core/widgets/sticker_card.dart';
 import '../../../core/widgets/sticker_snackbar.dart';
 import '../../../core/group/models/invite_code_model.dart';
@@ -199,8 +200,9 @@ class _JoinOrCreateGroupScreenState extends ConsumerState<JoinOrCreateGroupScree
   @override
   Widget build(BuildContext context) {
     final t = context.putarTheme;
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.main,
       appBar: AppBar(
         backgroundColor: t.bg,
         elevation: 0,

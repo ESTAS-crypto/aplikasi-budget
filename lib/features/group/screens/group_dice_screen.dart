@@ -12,6 +12,7 @@ import '../../../core/group/services/group_auth_service.dart';
 import '../../../core/group/services/group_game_service.dart';
 import '../../../core/group/widgets/member_avatar.dart';
 import '../../../core/group/widgets/group_important_dialog.dart';
+import '../../../core/group/widgets/group_go_to_notes_button.dart';
 import '../../../core/painters/sticker_icons.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/utils/rupiah_formatter.dart';
@@ -19,6 +20,8 @@ import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/in_app_toast.dart';
 import '../../../core/widgets/pop_reveal.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
+import '../../../core/widgets/themed_progress_bar.dart';
 
 /// Layar 57: Kocok Dadu Grup
 /// Sesuai acuan visual GDadu.dc.html & spesifikasi UPDATE 2D
@@ -165,29 +168,40 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
 
     // Klaim sesi dan tulis event dalam satu transaksi atomik
     final gameService = ref.read(groupGameServiceProvider);
-    final claimResult = await gameService.claimSessionAndWriteResult(
-      gid: group.id,
-      game: 'dice',
-      amount: won,
-      detail: {
-        'rolls': rolls,
-        'sum': sum,
-        'multiplier': _selectedMultiplier,
-      },
-    );
-
-    if (!mounted) return;
-
-    if (!claimResult.success) {
-      InAppToast.show(
-        context,
-        message: claimResult.message,
+    try {
+      final claimResult = await gameService.claimSessionAndWriteResult(
+        gid: group.id,
+        game: 'dice',
+        amount: won,
+        detail: {
+          'rolls': rolls,
+          'sum': sum,
+          'multiplier': _selectedMultiplier,
+        },
       );
-    } else {
-      InAppToast.show(
-        context,
-        message: 'Budget grup ditentukan: ${RupiahFormatter.format(won)}!',
-      );
+
+      if (!mounted) return;
+
+      if (!claimResult.success) {
+        setState(() {
+          _wonAmount = claimResult.activeSession?.budget ?? existingSession?.budget;
+        });
+        InAppToast.show(
+          context,
+          message: claimResult.message,
+        );
+      } else {
+        InAppToast.show(
+          context,
+          message: 'Budget grup ditentukan: ${RupiahFormatter.format(won)}!',
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _wonAmount = existingSession?.budget;
+      });
+      InAppToast.show(context, message: 'Gagal menyimpan hasil dadu. Coba lagi.');
     }
   }
 
@@ -217,8 +231,9 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
     );
 
     if (group == null) {
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.games,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -264,8 +279,9 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
 
     final currentBudget = session?.budget ?? _wonAmount ?? 0;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -744,14 +760,18 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Budget grup untuk date ini',
-              style: t.buttonSmall.copyWith(
-                fontSize: 12.5,
-                fontWeight: t.weightExtraBold,
-                color: t.ink,
+            Expanded(
+              child: Text(
+                'Budget grup untuk date ini',
+                style: t.buttonSmall.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: t.weightExtraBold,
+                  color: t.ink,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
+            const SizedBox(width: 8),
             Text(
               RupiahFormatter.format(budget),
               style: t.buttonSmall.copyWith(
@@ -763,29 +783,16 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
           ],
         ),
         const SizedBox(height: 5),
-        Container(
+        ThemedProgressBar(
+          progress: budget > 0 ? 1.0 : 0.0,
+          fillColor: t.success,
           height: 14,
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: t.borderColor, width: t.borderWidth),
-          ),
-          child: FractionallySizedBox(
-            alignment: Alignment.centerLeft,
-            widthFactor: budget > 0 ? 1.0 : 0.0,
-            child: Container(
-              decoration: BoxDecoration(
-                color: t.success,
-                borderRadius: BorderRadius.circular(6),
-                border: Border(
-                  right: BorderSide(
-                    color: budget > 0 ? t.borderColor : Colors.transparent,
-                    width: t.borderWidth,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          borderRadius: t.progressStyle == PutarProgressStyle.segmentedBlocks
+              ? t.cardRadius
+              : 9,
+          borderWidth: t.borderWidth,
+          borderColor: t.borderColor,
+          showFillRightBorder: budget > 0,
         ),
         const SizedBox(height: 4),
         Text(
@@ -853,7 +860,6 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
         StickerButton.large(
           text: label,
           backgroundColor: isEnabled ? t.primary : t.surface,
-          textColor: t.ink,
           borderColor: t.borderColor,
           onPressed: isEnabled
               ? () => _handleRoll(group, canPlay, isLocked)
@@ -864,10 +870,13 @@ class _GroupDiceScreenState extends ConsumerState<GroupDiceScreen>
           StickerButton.large(
             text: 'AKHIRI DATE GRUP',
             backgroundColor: t.secondary,
-            textColor: t.ink,
             borderColor: t.borderColor,
             onPressed: () => _confirmEndSession(group),
           ),
+        ],
+        if (group.activeSession != null && group.activeSession!.budget > 0) ...[
+          const SizedBox(height: 10),
+          GroupGoToNotesButton(groupId: group.id),
         ],
       ],
     );

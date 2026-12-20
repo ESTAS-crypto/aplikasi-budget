@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:putar_jajan/core/group/services/group_auth_service.dart';
 import 'package:putar_jajan/core/group/services/group_notification_settings_service.dart';
 import 'package:putar_jajan/core/group/services/group_service.dart';
+import 'package:putar_jajan/core/painters/confetti_painter.dart';
 import 'package:putar_jajan/core/painters/logo_painter.dart';
 import 'package:putar_jajan/core/painters/nav_icons_painter.dart';
 import 'package:putar_jajan/core/theme/app_colors.dart';
@@ -217,6 +218,13 @@ void main() {
       await configureViewport(tester);
       final db = AppDatabase(NativeDatabase.memory());
       final dateId = await db.createDate(100000);
+      // Kunci tanggal ke Sabtu (14 Nov 2026) agar teks "Sabtu malam" tidak
+      // berubah panjang/baris mengikuti hari saat golden dijalankan
+      // (mis. "Minggu malam" memicu wrap berbeda di font uji).
+      await (db.update(db.dateRecords)..where((t) => t.id.equals(dateId)))
+          .write(
+        DateRecordsCompanion(startedAt: Value(DateTime(2026, 11, 14, 20))),
+      );
       await db.addItem(dateId: dateId, name: 'Sate Taichan', price: 32000);
       await tester.pumpWidget(
         wrapScreen(
@@ -236,6 +244,12 @@ void main() {
     });
 
     testWidgets('date_result_lolos golden matches baseline', (tester) async {
+      // Konfeti Pasar Malam memakai Random acak saat runtime; golden lama
+      // menyimpan snapshot acak yang tidak dapat direproduksi. Untuk golden
+      // yang stabil, tata letak partikel di-seed. File golden lama
+      // (`date_result_lolos.png`) dibiarkan utuh sebagai arsip.
+      ConfettiField.debugSeedOverride = 2026;
+      addTearDown(() => ConfettiField.debugSeedOverride = null);
       await configureViewport(tester);
       final db = AppDatabase(NativeDatabase.memory());
       final dateId = await db.createDate(50000);
@@ -250,7 +264,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
       await expectLater(
         find.byType(MaterialApp),
-        matchesGoldenFile('goldens/pasar_malam/date_result_lolos.png'),
+        matchesGoldenFile('goldens/pasar_malam/date_result_lolos_seeded.png'),
       );
       await db.close();
       tester.view.resetPhysicalSize();

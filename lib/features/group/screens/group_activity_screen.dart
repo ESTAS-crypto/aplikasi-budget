@@ -13,6 +13,7 @@ import '../../../core/group/widgets/sync_legend.dart';
 import '../../../core/group/painters/group_icons_painter.dart';
 import '../../../core/group/widgets/scope_switcher.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../../../core/notifications/coordinator/notification_coordinator.dart';
 import '../../navigation/app_router.dart';
 
@@ -188,8 +189,9 @@ class _GroupActivityScreenState extends ConsumerState<GroupActivityScreen> {
           GoRouter.of(rootCtx).go('/');
         } catch (_) {}
       });
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.history,
         body: const Center(child: SizedBox.shrink()),
       );
     }
@@ -252,8 +254,9 @@ class _GroupActivityScreenState extends ConsumerState<GroupActivityScreen> {
     final newEvents = filteredEvents.where(isNewActivity).toList();
     final previousEvents = filteredEvents.where((e) => !isNewActivity(e)).toList();
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.history,
       body: SafeArea(
         child: Column(
           children: [
@@ -690,8 +693,9 @@ class _GroupActivityScreenState extends ConsumerState<GroupActivityScreen> {
   }
 
   Widget _buildNoGroupScaffold(PutarTheme t) {
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.history,
       appBar: AppBar(
         backgroundColor: t.bg,
         elevation: 0,

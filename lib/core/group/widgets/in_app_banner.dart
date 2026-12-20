@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../theme/putar_theme.dart';
 import '../../utils/sound_service.dart';
+import '../../widgets/sticker_card.dart';
 import '../painters/group_icons_painter.dart';
 import '../../../features/navigation/app_router.dart';
 
@@ -382,19 +383,15 @@ class _InAppBannerWidgetState extends State<_InAppBannerWidget>
                 },
                 child: Material(
                   color: Colors.transparent,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: t.surface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: t.ink, width: t.borderWidth),
-                      boxShadow: [
-                        BoxShadow(
-                          color: t.ink,
-                          offset: t.smallShadowOffset,
-                          blurRadius: 0,
-                        ),
-                      ],
+                  child: StickerCard(
+                    backgroundColor: t.surface,
+                    borderRadius: 20,
+                    borderWidth: t.borderWidth,
+                    shadowColor: t.ink,
+                    shadowOffset: t.smallShadowOffset,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
                     ),
                     child: Row(
                       children: [

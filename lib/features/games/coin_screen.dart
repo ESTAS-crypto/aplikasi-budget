@@ -12,6 +12,7 @@ import '../../core/utils/sound_service.dart';
 import '../../core/widgets/pop_reveal.dart';
 import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/sticker_card.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../data/database_provider.dart';
 import '../../data/game_pool_repository.dart';
 import '../notifications/notification_service.dart';
@@ -234,8 +235,9 @@ class _CoinScreenState extends ConsumerState<CoinScreen>
     final lastStepIndex = (_currentFlipIndex - 1).clamp(0, 2);
     final currentStep = _hasStarted ? _precalculatedSteps[lastStepIndex] : null;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: theme.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -601,7 +603,6 @@ class _CoinScreenState extends ConsumerState<CoinScreen>
                         borderRadius: 28,
                         backgroundColor: theme.primary,
                         text: 'LEMPAR LAGI',
-                        textColor: theme.ink,
                         onPressed: _isFlipping ? null : _flipCoin,
                       ),
                     ),
@@ -612,7 +613,6 @@ class _CoinScreenState extends ConsumerState<CoinScreen>
                         borderRadius: 28,
                         backgroundColor: theme.success,
                         text: 'AMBIL',
-                        textColor: theme.ink,
                         onPressed: _isFlipping ? null : _takeBudget,
                       ),
                     ),
@@ -630,7 +630,6 @@ class _CoinScreenState extends ConsumerState<CoinScreen>
                   borderRadius: 24,
                   backgroundColor: theme.surface,
                   text: 'Main Ulang',
-                  textColor: theme.ink,
                   onPressed: () {
                     SoundService.instance.play(Sfx.uiTap);
                     setState(() {

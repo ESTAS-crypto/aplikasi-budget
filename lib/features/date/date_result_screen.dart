@@ -8,9 +8,10 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/theme/putar_theme.dart';
 import '../../core/widgets/sticker_card.dart';
 import '../../core/widgets/sticker_button.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../core/painters/sticker_icons.dart';
-import '../../core/painters/confetti_painter.dart';
-import '../../core/painters/mochi_painter.dart';
+import '../../core/painters/theme_celebration_painter.dart';
+import '../../core/painters/theme_mascot_painter.dart';
 import '../../core/utils/rupiah_formatter.dart';
 import '../../core/utils/sound_service.dart';
 import '../../data/database.dart';
@@ -106,7 +107,7 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
   Widget build(BuildContext context) {
     final t = context.putarTheme;
     if (_loading || _dateRecord == null) {
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
         body: Center(child: CircularProgressIndicator(color: t.ink)),
       );
@@ -115,24 +116,31 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
     final totalSpent = _items.fold(0, (sum, i) => sum + i.price);
     final isPassed = totalSpent <= _dateRecord!.budget;
     final diff = (_dateRecord!.budget - totalSpent).abs();
+    final compactScaleDown = MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(1.0) > 1.05;
 
-    final bgColor = t.mascot != null
-        ? (isPassed ? t.accentPink : t.softDangerBg)
-        : (isPassed ? t.success : t.danger);
+    Widget maybeScaleDown(Widget textWidget) => compactScaleDown
+        ? FittedBox(fit: BoxFit.scaleDown, child: textWidget)
+        : textWidget;
 
-    return Scaffold(
+    final bgColor = isPassed
+        ? (t.celebration == PutarCelebrationStyle.hearts
+            ? t.accentPink
+            : t.resultPassBackground)
+        : (t.mascot != null ? t.softDangerBg : t.danger);
+
+    return PutarScaffold(
       backgroundColor: bgColor,
+      watermarkSlot: isPassed ? PutarWatermarkKeys.pass : PutarWatermarkKeys.fail,
       body: Stack(
         children: [
-          // Konfeti jatuh jika Lolos
+          // Efek perayaan saat Lolos sesuai tema
           if (isPassed)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: t.celebration == PutarCelebrationStyle.hearts
-                  ? const HeartConfettiField(particleCount: 28)
-                  : const ConfettiField(particleCount: 50),
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: ThemeCelebrationField(particleCount: 50),
+              ),
             ),
-          ),
 
           SafeArea(
             child: SingleChildScrollView(
@@ -142,87 +150,61 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                 children: [
                   const SizedBox(height: 16),
 
-                  // Stempel Matahari / Maskot Mochi Lolos atau Lewat
-                  if (t.mascot == PutarMascotKind.mochi)
-                    AnimatedBuilder(
-                      animation: _stampController,
-                      builder: (context, child) {
-                        final reduceMotion =
-                            MediaQuery.maybeDisableAnimationsOf(context) ??
-                                false;
-                        final jumpDy = isPassed && !reduceMotion
-                            ? -14.0 *
-                                math
-                                    .sin(_stampController.value * math.pi)
-                                    .clamp(0.0, 1.0)
-                            : 0.0;
-                        return Transform.translate(
-                          offset: Offset(0, jumpDy),
-                          child: Transform.scale(
-                            scale: reduceMotion ? 1.0 : _scaleAnimation.value,
-                            child: child,
+                  // Stempel Matahari / Maskot Tema Lolos atau Lewat
+                  ThemeResultHero(
+                    isPassed: isPassed,
+                    mascotSize: 170,
+                    progressAnimation: _stampController,
+                    scaleAnimation: _scaleAnimation,
+                    rotationAnimation: _rotationAnimation,
+                    fallbackBadge: Container(
+                      width: 140,
+                      height: 140,
+                      decoration: BoxDecoration(
+                        color: t.secondary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: t.ink, width: 4.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: t.ink,
+                            offset: const Offset(5, 5),
+                            blurRadius: 0,
                           ),
-                        );
-                      },
-                      child: MochiWidget(
-                        size: 170,
-                        expression: isPassed
-                            ? MochiExpression.happy
-                            : MochiExpression.sad,
-                        animate: !(MediaQuery.maybeDisableAnimationsOf(context) ??
-                            false),
+                        ],
                       ),
-                    )
-                  else
-                    AnimatedBuilder(
-                      animation: _stampController,
-                      builder: (context, child) {
-                        return Transform.rotate(
-                          angle: _rotationAnimation.value,
-                          child: Transform.scale(
-                            scale: _scaleAnimation.value,
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Container(
-                        width: 140,
-                        height: 140,
-                        decoration: BoxDecoration(
-                          color: t.secondary,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: t.ink, width: 4.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: t.ink,
-                              offset: const Offset(5, 5),
-                              blurRadius: 0,
-                            ),
-                          ],
-                        ),
-                        alignment: Alignment.center,
-                        child: SizedBox(
-                          width: 72,
-                          height: 72,
-                          child: CustomPaint(
-                            painter: isPassed
-                                ? CustomCheckIconPainter(
-                                    color: t.ink,
-                                    strokeWidth: 5.5,
-                                  )
-                                : CustomCloseIconPainter(
-                                    color: t.ink,
-                                    strokeWidth: 5.5,
-                                  ),
-                          ),
+                      alignment: Alignment.center,
+                      child: SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: CustomPaint(
+                          painter: isPassed
+                              ? CustomCheckIconPainter(
+                                  color: t.ink,
+                                  strokeWidth: 5.5,
+                                )
+                              : CustomCloseIconPainter(
+                                  color: t.ink,
+                                  strokeWidth: 5.5,
+                                ),
                         ),
                       ),
                     ),
+                  ),
                   const SizedBox(height: 28),
 
-                  // Teks "Lolos budget!" / "Budget lewat!"
+                  // Teks status lolos / lewat bertema
                   Text(
-                    isPassed ? 'Lolos budget!' : t.text(PutarCopyKeys.budgetOverShort),
+                    isPassed
+                        ? t.text(PutarCopyKeys.resultPassTitle)
+                        : t.resultFailUsesAmount
+                            ? t.text(
+                                PutarCopyKeys.resultFailTitle,
+                                params: {
+                                  'amount': RupiahFormatter.format(diff)
+                                      .replaceFirst('Rp', ''),
+                                },
+                              )
+                            : t.text(PutarCopyKeys.budgetOverShort),
                     style: t.displayLarge.copyWith(
                       fontSize: 38,
                       color: t.ink,
@@ -231,9 +213,12 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                   ),
                   const SizedBox(height: 8),
 
-                  // "Kamu hemat" / "Budget lewat"
+                  // Label penghematan bertema
                   Text(
-                    isPassed ? 'Kamu hemat' : 'Melebihi budget',
+                    isPassed
+                        ? t.text(PutarCopyKeys.resultSavingsLabel)
+                        : 'Melebihi budget',
+                    textAlign: TextAlign.center,
                     style: t.bodyLargeBold.copyWith(
                       color: t.ink.withValues(alpha: 0.85),
                       fontSize: 18,
@@ -242,12 +227,14 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                   const SizedBox(height: 4),
 
                   // Angka besar RpX
-                  Text(
-                    RupiahFormatter.format(diff),
-                    style: t.displayLarge.copyWith(
-                      fontSize: 44,
-                      color: t.ink,
-                      letterSpacing: -1.2,
+                  maybeScaleDown(
+                    Text(
+                      RupiahFormatter.format(diff),
+                      style: t.displayLarge.copyWith(
+                        fontSize: 44,
+                        color: t.ink,
+                        letterSpacing: -1.2,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 32),
@@ -257,6 +244,7 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                     backgroundColor: t.surface.withValues(alpha: 0.92),
                     borderRadius: t.cardRadius,
                     borderWidth: t.heroBorderWidth,
+                    doubleFrameInArcade: true,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -273,11 +261,13 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                RupiahFormatter.format(_dateRecord!.budget),
-                                style: t.bodyLargeBold.copyWith(
-                                  fontSize: 15,
-                                  color: t.ink,
+                              maybeScaleDown(
+                                Text(
+                                  RupiahFormatter.format(_dateRecord!.budget),
+                                  style: t.bodyLargeBold.copyWith(
+                                    fontSize: 15,
+                                    color: t.ink,
+                                  ),
                                 ),
                               ),
                             ],
@@ -296,11 +286,13 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                RupiahFormatter.format(totalSpent),
-                                style: t.bodyLargeBold.copyWith(
-                                  fontSize: 15,
-                                  color: t.ink,
+                              maybeScaleDown(
+                                Text(
+                                  RupiahFormatter.format(totalSpent),
+                                  style: t.bodyLargeBold.copyWith(
+                                    fontSize: 15,
+                                    color: t.ink,
+                                  ),
                                 ),
                               ),
                             ],
@@ -319,11 +311,13 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                '${_items.length} item',
-                                style: t.bodyLargeBold.copyWith(
-                                  fontSize: 15,
-                                  color: t.ink,
+                              maybeScaleDown(
+                                Text(
+                                  '${_items.length} item',
+                                  style: t.bodyLargeBold.copyWith(
+                                    fontSize: 15,
+                                    color: t.ink,
+                                  ),
                                 ),
                               ),
                             ],
@@ -334,16 +328,16 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                   ),
                   const SizedBox(height: 40),
 
-                  // Tombol "Bagikan hasil"
+                  // Tombol "Bagikan hasil" bertema
                   StickerButton.large(
-                    text: 'Bagikan hasil',
+                    text: t.text(PutarCopyKeys.resultShareButton),
                     backgroundColor: t.secondary,
-                    textColor: t.ink,
+                    textColor: t.textOn(t.secondary),
                     onPressed: () => _shareResult(isPassed, diff),
                   ),
                   const SizedBox(height: 16),
 
-                  // Tombol teks "Putar lagi minggu depan"
+                  // Tombol teks "Putar lagi minggu depan" (footer tema)
                   GestureDetector(
                     onTap: () {
                       SoundService.instance.play(Sfx.uiTap);
@@ -352,7 +346,12 @@ class _DateResultScreenState extends ConsumerState<DateResultScreen>
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Text(
-                        'Putar lagi minggu depan',
+                        isPassed
+                            ? t.text(PutarCopyKeys.resultFooter)
+                            : t.text(PutarCopyKeys.resultFailFooter),
+                        textAlign: t.resultFailUsesAmount
+                            ? TextAlign.center
+                            : null,
                         style: t.bodyLargeBold.copyWith(
                           color: t.ink,
                           fontSize: 16,

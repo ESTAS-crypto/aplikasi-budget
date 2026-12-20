@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import '../../../core/theme/theme_controller.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/in_app_toast.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
 import '../widgets/theme_preview_painters.dart';
 
 /// Layar 22: Pilih Tema Aplikasi (`Tema1.dc.html`).
@@ -44,15 +47,26 @@ class _ThemeSelectionScreenState extends ConsumerState<ThemeSelectionScreen> {
       'Splash screen',
     ];
 
-    return Scaffold(
+    final sw = MediaQuery.sizeOf(context).width;
+    final themes = PutarTheme.allThemes;
+    final totalGridSlots = themes.length + (themes.length.isOdd ? 1 : 0);
+    final gridGap = sw < 350 ? 10.0 : 12.0;
+
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.settings,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                padding: EdgeInsets.fromLTRB(
+                  sw < 350 ? 16 : 24,
+                  sw < 350 ? 18 : 24,
+                  sw < 350 ? 16 : 24,
+                  16,
+                ),
                 physics: const BouncingScrollPhysics(),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,24 +140,49 @@ class _ThemeSelectionScreenState extends ConsumerState<ThemeSelectionScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    // 2. Kartu Pratinjau Tema Generik (mendukung tema ke-3+ otomatis)
-                    for (int i = 0; i < PutarTheme.allThemes.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 14),
-                      _ThemeOptionCard(
-                        themeOption: PutarTheme.allThemes[i],
-                        isActive:
-                            PutarTheme.allThemes[i].id == activeTheme.id,
-                        isSelected:
-                            PutarTheme.allThemes[i].id == selectedTheme.id,
-                        onTap: () {
-                          SoundService.instance.play(Sfx.uiTap);
-                          setState(() {
-                            _selectedId = PutarTheme.allThemes[i].id;
-                          });
-                        },
+                    // 2. Grid 2 Kolom Pratinjau Tema Generik (dibangun dinamis dari registry)
+                    for (int i = 0; i < totalGridSlots; i += 2) ...[
+                      if (i > 0) SizedBox(height: gridGap + 2),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _ThemeOptionCard(
+                                themeOption: themes[i],
+                                isActive: themes[i].id == activeTheme.id,
+                                isSelected: themes[i].id == selectedTheme.id,
+                                onTap: () {
+                                  SoundService.instance.play(Sfx.uiTap);
+                                  setState(() {
+                                    _selectedId = themes[i].id;
+                                  });
+                                },
+                              ),
+                            ),
+                            SizedBox(width: gridGap),
+                            Expanded(
+                              child: i + 1 < themes.length
+                                  ? _ThemeOptionCard(
+                                      themeOption: themes[i + 1],
+                                      isActive:
+                                          themes[i + 1].id == activeTheme.id,
+                                      isSelected:
+                                          themes[i + 1].id == selectedTheme.id,
+                                      onTap: () {
+                                        SoundService.instance.play(Sfx.uiTap);
+                                        setState(() {
+                                          _selectedId = themes[i + 1].id;
+                                        });
+                                      },
+                                    )
+                                  : _UpcomingThemePlaceholderCard(theme: t),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
 
                     // 3. Bagian "Yang ikut berubah" (grid 2x2 bebas overflow pada 320dp + 1.3x)
                     Text(
@@ -231,7 +270,6 @@ class _ThemeSelectionScreenState extends ConsumerState<ThemeSelectionScreen> {
                       key: const ValueKey('apply_selected_theme_button'),
                       text: 'Pakai ${selectedTheme.displayName}',
                       backgroundColor: selectedTheme.primary,
-                      textColor: t.ink,
                       borderColor: t.ink,
                       shadowColor: t.shadowColor,
                       onPressed: () async {
@@ -284,7 +322,8 @@ class _ThemeOptionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sw = MediaQuery.sizeOf(context).width;
-    final previewSize = sw < 350 ? 66.0 : 84.0;
+    final compact = sw < 350;
+    final previewSize = compact ? 40.0 : 48.0;
     final option = themeOption;
     final swatches = <Color>[
       option.primary,
@@ -316,170 +355,283 @@ class _ThemeOptionCard extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            AnimatedContainer(
-              duration: animDuration,
-              curve: Curves.easeOutCubic,
-              padding: EdgeInsets.all(sw < 350 ? 12 : 14),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(option.cardRadius),
-                border: Border.all(
-                  color: option.ink,
-                  width: borderWidth,
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: AnimatedContainer(
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(option.cardRadius),
+                    border: Border.all(
+                      color: option.ink,
+                      width: borderWidth,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: shadowColor,
+                        offset: isSelected
+                            ? option.standardShadowOffset
+                            : option.smallShadowOffset,
+                        blurRadius: 0,
+                      ),
+                    ],
+                  ),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: shadowColor,
-                    offset: option.standardShadowOffset,
-                    blurRadius: 0,
-                  ),
-                ],
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  ThemePreviewThumbnail(
-                    themeOption: option,
-                    size: previewSize,
-                    animate: option.mascot != null,
-                  ),
-                  SizedBox(width: sw < 350 ? 10 : 14),
-                  Expanded(
-                    child: Column(
+              Padding(
+                padding: EdgeInsets.all(compact ? 10 : 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Text(
-                              option.displayName,
-                              style: TextStyle(
-                                fontFamily: option.fontFamily,
-                                fontSize: sw < 350 ? 17 : 19,
-                                fontWeight: option.weightExtraBold,
-                                color: option.ink,
+                            ThemePreviewThumbnail(
+                              themeOption: option,
+                              size: previewSize,
+                              animate: option.mascot != null,
+                            ),
+                            SizedBox(width: compact ? 6 : 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    option.displayName,
+                                    maxLines: 2,
+                                    softWrap: true,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: option.fontFamily,
+                                      fontSize: compact ? 12.0 : 14.0,
+                                      height: 1.15,
+                                      fontWeight: option.weightExtraBold,
+                                      color: option.ink,
+                                    ),
+                                  ),
+                                  if (badgeText != null) ...[
+                                    const SizedBox(height: 4),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Container(
+                                        key: ValueKey(
+                                          'badge_${option.id}_$badgeText',
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: badgeColor,
+                                          borderRadius: BorderRadius.circular(
+                                            option.chipRadius,
+                                          ),
+                                          border: Border.all(
+                                            color: option.ink,
+                                            width: 2.0,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          badgeText,
+                                          style: TextStyle(
+                                            fontFamily: option.fontFamily,
+                                            fontSize: 10,
+                                            fontWeight: option.weightExtraBold,
+                                            color: option.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            if (badgeText != null)
-                              Container(
-                                key: ValueKey('badge_$badgeText'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: badgeColor,
-                                  borderRadius:
-                                      BorderRadius.circular(option.chipRadius),
-                                  border: Border.all(
-                                    color: option.ink,
-                                    width: 2.0,
-                                  ),
-                                ),
-                                child: Text(
-                                  badgeText,
-                                  style: TextStyle(
-                                    fontFamily: option.fontFamily,
-                                    fontSize: 11,
-                                    fontWeight: option.weightExtraBold,
-                                    color: option.ink,
-                                  ),
-                                ),
-                              ),
                           ],
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 6),
                         Text(
                           option.subtitle,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: option.fontFamily,
-                            fontSize: 13,
+                            fontSize: compact ? 10.5 : 11.5,
+                            height: 1.25,
                             fontWeight: option.weightMedium,
                             color: option.textSecondary,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            for (final swatch in swatches)
-                              Container(
-                                width: 18,
-                                height: 18,
-                                decoration: BoxDecoration(
-                                  color: swatch,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: option.ink,
-                                    width: 2.0,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-            ),
-            Positioned(
-              right: -6,
-              top: -10,
-              child: ExcludeSemantics(
-                child: AnimatedSwitcher(
-                  duration: animDuration,
-                  switchInCurve: Curves.linear,
-                  switchOutCurve: Curves.linear,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: CurvedAnimation(
-                      parent: animation,
-                      curve: Curves.easeInOut,
-                    ),
-                    child: ScaleTransition(
-                      scale: Tween<double>(begin: 0.72, end: 1.0)
-                          .chain(CurveTween(curve: Curves.easeOutBack))
-                          .animate(animation),
-                      child: child,
-                    ),
-                  ),
-                  child: isSelected
-                      ? Container(
-                          key: ValueKey('theme_selected_check_${option.id}'),
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: option.primary,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: option.ink,
-                              width: option.borderWidth,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          for (final swatch in swatches)
+                            Container(
+                              width: compact ? 13 : 14,
+                              height: compact ? 13 : 14,
+                              decoration: BoxDecoration(
+                                color: swatch,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: option.ink,
+                                  width: 2.0,
+                                ),
+                              ),
                             ),
-                          ),
-                          alignment: Alignment.center,
-                          child: CustomPaint(
-                            size: const Size(18, 18),
-                            painter: CustomCheckIconPainter(
-                              color: option.ink,
-                              strokeWidth: 3.0,
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
+              Positioned(
+                right: -6,
+                top: -8,
+                child: ExcludeSemantics(
+                  child: AnimatedSwitcher(
+                    duration: animDuration,
+                    switchInCurve: Curves.linear,
+                    switchOutCurve: Curves.linear,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: CurvedAnimation(
+                        parent: animation,
+                        curve: Curves.easeInOut,
+                      ),
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: 0.72, end: 1.0)
+                            .chain(CurveTween(curve: Curves.easeOutBack))
+                            .animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: isSelected
+                        ? Container(
+                            key: ValueKey('theme_selected_check_${option.id}'),
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: option.primary,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: option.ink,
+                                width: option.subtleBorderWidth,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: CustomPaint(
+                              size: const Size(14, 14),
+                              painter: CustomCheckIconPainter(
+                                color: option.ink,
+                                strokeWidth: 3.0,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _UpcomingThemePlaceholderCard extends StatelessWidget {
+  final PutarTheme theme;
+
+  const _UpcomingThemePlaceholderCard({required this.theme});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _DashedBorderPainter(
+        color: theme.ink,
+        radius: theme.cardRadius,
+        strokeWidth: theme.subtleBorderWidth,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 112),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Center(
+            child: Text(
+              'Tema lain menyusul',
+              textAlign: TextAlign.center,
+              style: theme.bodySmall.copyWith(
+                fontSize: 12,
+                fontWeight: theme.weightBold,
+                color: theme.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  final double strokeWidth;
+
+  const _DashedBorderPainter({
+    required this.color,
+    required this.radius,
+    required this.strokeWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inset = strokeWidth / 2;
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        inset,
+        inset,
+        size.width - strokeWidth,
+        size.height - strokeWidth,
+      ),
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    const dashLength = 7.0;
+    const gapLength = 5.0;
+    for (final ui.PathMetric metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final next = (distance + dashLength).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashLength + gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.radius != radius ||
+      oldDelegate.strokeWidth != strokeWidth;
 }
 
 class _ChangeFeatureItem extends StatelessWidget {

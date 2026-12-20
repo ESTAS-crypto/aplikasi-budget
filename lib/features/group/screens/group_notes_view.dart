@@ -7,11 +7,12 @@ import '../../../core/widgets/sticker_card.dart';
 import '../../../core/widgets/sticker_button.dart';
 import '../../../core/widgets/sticker_snackbar.dart';
 import '../../../core/widgets/sheet_inline_error_banner.dart';
+import '../../../core/widgets/themed_decorations.dart';
+import '../../../core/widgets/themed_progress_bar.dart';
 import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/group/models/group_model.dart';
 import '../../../core/group/models/group_note_model.dart';
-import '../../../core/group/models/group_event_model.dart';
 import '../../../core/group/services/group_auth_service.dart';
 import '../../../core/group/services/group_service.dart';
 import '../../../core/group/services/group_game_service.dart';
@@ -124,47 +125,17 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
 
     // Pemulihan Sesi Mandiri (Failsafe): Jika activeSession bernilai null karena delay stream
     // tetapi ada event putaran roda / game result yang valid di log lokal grup (dan belum diakhiri), pulihkan sesi seketika!
-    if (rawGroup != null && rawGroup.activeSession == null && activeGroupId != null && activeGroupId.isNotEmpty) {
-      final groupService = ref.read(groupServiceProvider);
-      final evts = groupService.getLocalEvents(activeGroupId);
-      for (final evt in evts) {
-        if (evt.payload['action'] == 'end_session') break;
-        if ((evt.type == GroupEventType.gameResult || evt.type == GroupEventType.spin) &&
-            evt.payload['valid'] != false &&
-            (evt.payload['amount'] != null || evt.payload['budget'] != null)) {
-          final amt = ((evt.payload['amount'] ?? evt.payload['budget']) as num).toInt();
-          final sessId = evt.payload['sessionId']?.toString() ??
-              'sess_${evt.createdAt.millisecondsSinceEpoch}';
-          final gm = evt.payload['game']?.toString() ?? 'wheel';
-          final recoveredSession = GroupSessionModel(
-            sessionId: sessId,
-            budget: amt,
-            game: gm,
-            startedByUid: evt.actorUid,
-            startedByName: evt.actorName,
-            startedAt: evt.createdAt,
-          );
-          if (!groupService.isSessionEnded(activeGroupId, recoveredSession)) {
-            rawGroup = rawGroup!.copyWith(activeSession: recoveredSession);
-            groupService.saveLocalGroup(rawGroup);
-          }
-          break;
-        } else if (evt.type == GroupEventType.sessionStart && evt.payload['budget'] != null) {
-          final amt = (evt.payload['budget'] as num).toInt();
-          final sessId = evt.payload['sessionId']?.toString() ??
-              'sess_${evt.createdAt.millisecondsSinceEpoch}';
-          final recoveredSession = GroupSessionModel(
-            sessionId: sessId,
-            budget: amt,
-            startedByUid: evt.actorUid,
-            startedByName: evt.actorName,
-            startedAt: evt.createdAt,
-          );
-          if (!groupService.isSessionEnded(activeGroupId, recoveredSession)) {
-            rawGroup = rawGroup!.copyWith(activeSession: recoveredSession);
-            groupService.saveLocalGroup(rawGroup);
-          }
-          break;
+    final groupService = ref.read(groupServiceProvider);
+    if (rawGroup != null &&
+        rawGroup.activeSession == null &&
+        activeGroupId != null &&
+        activeGroupId.isNotEmpty) {
+      final recovered = groupService.recoverActiveSessionFromEvents(activeGroupId);
+      if (recovered != null) {
+        rawGroup = rawGroup.copyWith(activeSession: recovered);
+        if (localGroup?.activeSession?.sessionId != recovered.sessionId) {
+          final toSave = rawGroup;
+          Future.microtask(() => groupService.saveLocalGroup(toSave));
         }
       }
     }
@@ -178,7 +149,10 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
         members.any((m) => m.role == 'owner' && authService.isCurrentUser(m.uid));
 
     // Keamanan: Jika bukan pemilik dan sudah bukan anggota grup, segera evict
-    if (group != null && !isOwner && members.isNotEmpty && !members.any((m) => authService.isCurrentUser(m.uid))) {
+    if (group != null &&
+        !isOwner &&
+        members.isNotEmpty &&
+        !groupService.isCurrentUserMember(group, members)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ref.read(groupServiceProvider).setActiveGroupId(null);
@@ -194,8 +168,9 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
           groupName: group.name,
         );
       });
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.tracker,
         body: SafeArea(
           child: _buildNoGroupState(t),
         ),
@@ -218,8 +193,9 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
       bodyContent = _buildNoGroupState(t);
     }
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.tracker,
       body: SafeArea(
         child: Column(
           children: [
@@ -470,7 +446,6 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
                               child: StickerButton(
                                 text: 'Selesaikan date',
                                 backgroundColor: t.success,
-                                textColor: t.ink,
                                 height: 48,
                                 borderRadius: 24,
                                 onPressed: () async {
@@ -649,6 +624,7 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
     return StickerCard.hero(
       backgroundColor: statusColor,
       borderColor: t.borderColor,
+      doubleFrameInArcade: true,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -700,23 +676,14 @@ class _GroupNotesViewState extends ConsumerState<GroupNotesView> {
           const SizedBox(height: 12),
 
           // Progress Bar Neo-Brutalist
-          Container(
+          ThemedProgressBar(
+            progress: progress,
+            fillColor: t.ink,
             height: 14,
-            decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: t.borderColor, width: 2),
-            ),
-            child: FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: progress,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: t.ink,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-              ),
-            ),
+            borderRadius: t.progressStyle == PutarProgressStyle.segmentedBlocks
+                ? t.cardRadius
+                : 10,
+            borderWidth: 2,
           ),
           const SizedBox(height: 10),
 

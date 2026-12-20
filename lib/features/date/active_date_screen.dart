@@ -11,6 +11,8 @@ import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/sticker_snackbar.dart';
 import '../../core/widgets/sheet_inline_error_banner.dart';
 import '../../core/widgets/overbudget_dialog.dart';
+import '../../core/widgets/themed_decorations.dart';
+import '../../core/widgets/themed_progress_bar.dart';
 import '../../core/painters/mochi_painter.dart';
 import '../../core/painters/paw_painter.dart';
 import '../../core/painters/sticker_icons.dart';
@@ -223,6 +225,7 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
           NotificationIntent.streakCelebration(
             streakWeeks: currentStreak + 1,
             date: DateTime.now(),
+            theme: t,
           ),
         );
       } catch (_) {}
@@ -249,8 +252,9 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
 
     if (activeDate == null) {
       // Tidak ada date yang sedang aktif
-      return Scaffold(
+      return PutarScaffold(
         backgroundColor: t.bg,
+        watermarkSlot: PutarWatermarkKeys.tracker,
         body: SafeArea(
           child: Column(
             children: [
@@ -323,7 +327,6 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                         StickerButton.large(
                           text: 'PUTAR RODA SEKARANG',
                           backgroundColor: t.danger,
-                          textColor: t.ink,
                           onPressed: () => context.go('/roda'),
                         ),
                       ],
@@ -349,8 +352,9 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
     // Format tanggal
     final dateString = IndonesianDateFormatter.dayWithNight(activeDate.startedAt);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.tracker,
       body: SafeArea(
         child: Column(
           children: [
@@ -367,7 +371,7 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                       },
                     ),
                     const SizedBox(height: 14),
-                    // Header: subtitle + tanggal (+ badge status di tema Kucing)
+                    // Header: subtitle + tanggal (+ badge status di tema berkarakter)
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -376,7 +380,7 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Lagi ngedate',
+                                t.text(PutarCopyKeys.trackerSubtitle),
                                 style: t.bodySmall.copyWith(
                                   fontWeight: t.weightBold,
                                   color: t.textSecondary,
@@ -438,6 +442,7 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                       builder: (context) {
                         final heroCard = StickerCard.hero(
                           backgroundColor: t.secondary,
+                          doubleFrameInArcade: true,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 20,
                             vertical: 18,
@@ -446,7 +451,7 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Sisa budget',
+                                t.text(PutarCopyKeys.trackerRemainingLabel),
                                 style: t.bodyLargeBold.copyWith(
                                   fontSize: 16,
                                   color: t.ink,
@@ -466,41 +471,25 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                               ),
                               const SizedBox(height: 14),
 
-                              // Bar progres berborder ink dengan animasi terisi halus
-                              Container(
-                                height: 20,
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  color: t.surface,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: t.ink,
-                                    width: t.borderWidth,
-                                  ),
+                              // Bar progres berborder ink dengan animasi terisi halus atau blok Arcade
+                              TweenAnimationBuilder<double>(
+                                tween: Tween(
+                                  begin: 0.0,
+                                  end: progress.clamp(0.0, 1.0),
                                 ),
-                                clipBehavior: Clip.antiAlias,
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    return TweenAnimationBuilder<double>(
-                                      tween: Tween(
-                                        begin: 0.0,
-                                        end: progress.clamp(0.0, 1.0),
-                                      ),
-                                      duration:
-                                          const Duration(milliseconds: 600),
-                                      curve: Curves.easeOutCubic,
-                                      builder: (context, val, child) {
-                                        return Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Container(
-                                            width: constraints.maxWidth * val,
-                                            color: statusColor,
-                                          ),
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
+                                duration: const Duration(milliseconds: 600),
+                                curve: Curves.easeOutCubic,
+                                builder: (context, val, _) {
+                                  return ThemedProgressBar(
+                                    progress: val,
+                                    fillColor: statusColor,
+                                    height: 20,
+                                    borderRadius: t.progressStyle ==
+                                            PutarProgressStyle.segmentedBlocks
+                                        ? t.cardRadius
+                                        : 10,
+                                  );
+                                },
                               ),
                               const SizedBox(height: 10),
 
@@ -563,9 +552,9 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                     ),
                     const SizedBox(height: 24),
 
-                    // Judul Bagian: "Jajan malam ini"
+                    // Judul Bagian: "Jajan malam ini" / tema aktif
                     Text(
-                      'Jajan malam ini',
+                      t.text(PutarCopyKeys.trackerItemsHeading),
                       style: t.titleLarge.copyWith(
                         fontSize: 20,
                         color: t.ink,
@@ -631,9 +620,8 @@ class _ActiveDateScreenState extends ConsumerState<ActiveDateScreen> {
                     ),
                   ],
                   StickerButton.large(
-                    text: 'Catat jajan',
+                    text: t.text(PutarCopyKeys.trackerAddButton),
                     backgroundColor: t.danger,
-                    textColor: t.ink,
                     onPressed: _openAddExpenseSheet,
                   ),
                 ],
@@ -721,6 +709,7 @@ class _StaggeredItemCardState extends State<_StaggeredItemCard>
           child: StickerCard(
             backgroundColor: t.surface,
             borderRadius: t.cardRadius,
+            doubleFrameInArcade: true,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
@@ -1029,7 +1018,6 @@ class _AddExpenseBottomSheetState extends ConsumerState<_AddExpenseBottomSheet> 
             StickerButton.large(
               text: _isSaving ? 'Menyimpan...' : 'Simpan Jajan',
               backgroundColor: t.danger,
-              textColor: t.ink,
               onPressed: _isSaving ? null : _submit,
             ),
           ],

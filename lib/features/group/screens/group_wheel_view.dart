@@ -8,8 +8,11 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/putar_theme.dart';
 import '../../../core/painters/mochi_painter.dart';
 import '../../../core/painters/sticker_icons.dart';
+import '../../../core/painters/theme_mascot_painter.dart';
 import '../../../core/widgets/sticker_button.dart';
 import '../../../core/widgets/sticker_snackbar.dart';
+import '../../../core/widgets/themed_decorations.dart';
+import '../../../core/widgets/themed_progress_bar.dart';
 import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/wheel_math.dart';
 import '../../../core/utils/sound_service.dart';
@@ -24,6 +27,7 @@ import '../../../core/group/widgets/scope_switcher.dart';
 import '../../../core/group/widgets/member_avatar.dart';
 import '../../../core/group/painters/group_icons_painter.dart';
 import '../../../core/group/widgets/group_important_dialog.dart';
+import '../../../core/group/widgets/group_go_to_notes_button.dart';
 import '../../../core/widgets/in_app_toast.dart';
 import '../../navigation/app_router.dart';
 import '../../wheel/wheel_painter.dart';
@@ -73,6 +77,10 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
         _currentSlots,
         theme: _cacheTheme,
       );
+    }
+    if (!_spinController.isAnimating) {
+      _spinController.duration =
+          _cacheTheme.scaleDuration(const Duration(seconds: 5));
     }
   }
 
@@ -150,7 +158,11 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
     if (crossed) {
       _lastAngleForHaptic = newAngle;
       SoundService.instance.play(Sfx.wheelTick1);
-      HapticFeedback.selectionClick();
+      if (_cacheTheme.lightHaptics) {
+        HapticFeedback.lightImpact();
+      } else {
+        HapticFeedback.selectionClick();
+      }
     }
 
     setState(() {
@@ -161,7 +173,11 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
   Future<void> _onSpinStatus(AnimationStatus status) async {
     if (status == AnimationStatus.completed) {
       SoundService.instance.play(Sfx.wheelLand);
-      HapticFeedback.heavyImpact();
+      if (_cacheTheme.lightHaptics) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.heavyImpact();
+      }
 
       final wasSpectator = _isSpectatorMode;
       final authService = ref.read(groupAuthServiceProvider);
@@ -250,39 +266,19 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
       // Segera tandai sesi putaran ini agar listener global tidak memicu notifikasi tertunda/duplikat
       groupService.markSpinAsShown(effectiveSessionId);
 
-      // Segera update kartu sesi lokal agar langsung menampilkan hasil putaran tanpa delay (0ms)
-      final liveSession = GroupSessionModel(
-        sessionId: effectiveSessionId,
-        gid: activeGid ?? '',
-        budget: won,
-        game: 'wheel',
-        startedByUid: authService.currentUid ?? '',
-        startedByName: actorName,
-        startedAt: DateTime.now(),
-      );
-
-      if (mounted) {
-        setState(() {
-          _localLiveSession = liveSession;
-        });
-      }
-
-      // 0ms LOCAL-FIRST: Bersihkan penanda sesi berakhir, lalu simpan ke local group agar tab Catatan
-      // langsung menampilkan budget aktif seketika tanpa delay atau tertimpa polling!
-      if (activeGid != null) {
-        await groupService.clearEndedSessionMarker(activeGid);
-        final localGroup = groupService.getLocalGroup(activeGid) ?? activeGroup;
-        if (localGroup != null) {
-          final updated = localGroup.copyWith(activeSession: liveSession);
-          await groupService.saveLocalGroup(updated);
-          groupService.notifyGroupChanged(activeGid, updated);
-        }
-      }
-
-      // UPDATE 2D: Klaim sesi dan tulis event dalam satu transaksi sebelum konfirmasi dipasang
-      bool claimedSuccessfully = true;
-      final targetGroup = activeGroup ??
+      // UPDATE 2D: Klaim sesi dan tulis ke local cache + database secara atomik
+      // sebelum menampilkan tombol Catat Belanja agar hasil ditolak tidak pernah tampil palsu.
+      bool claimedSuccessfully = false;
+      String? failureMessage;
+      GroupSessionModel? claimedSession;
+      GroupModel? targetGroup = activeGroup ??
           (activeGid != null ? groupService.getLocalGroup(activeGid) : null);
+      if (targetGroup == null && activeGid != null && activeGid.isNotEmpty) {
+        try {
+          targetGroup = await groupService.fetchGroup(activeGid);
+        } catch (_) {}
+      }
+
       if (targetGroup != null) {
         try {
           final gameService = ref.read(groupGameServiceProvider);
@@ -296,19 +292,57 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
               'amount': won,
             },
           );
-          if (!claimResult.success) {
-            claimedSuccessfully = false;
-            if (mounted) {
-              InAppToast.show(
-                context,
-                message: claimResult.message,
-              );
-            }
+          if (claimResult.success) {
+            claimedSuccessfully = true;
+            claimedSession = claimResult.activeSession;
+          } else {
+            failureMessage = claimResult.message;
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[GroupWheelView] claimSessionAndWriteResult error: $e');
+          failureMessage = 'Gagal menyimpan hasil putaran. Coba lagi.';
+        }
+      } else {
+        failureMessage = 'Grup tidak ditemukan';
       }
 
-      if (claimedSuccessfully && mounted) {
+      if (!claimedSuccessfully) {
+        if (mounted) {
+          setState(() {
+            _localLiveSession = null;
+          });
+          InAppToast.show(
+            context,
+            message: failureMessage ?? 'Gagal menyimpan hasil putaran',
+          );
+        }
+        return;
+      }
+
+      final isLockPolicy = (activeGroup?.lockPolicy ?? 'lock') == 'lock';
+      final confirmedSession = claimedSession ??
+          GroupSessionModel(
+            sessionId: effectiveSessionId,
+            gid: activeGid ?? '',
+            budget: won,
+            game: 'wheel',
+            startedByUid: authService.currentUid ?? '',
+            startedByName: actorName,
+            startedAt: activeGid != null
+                ? groupService.getMonotonicGroupNow(activeGid, existingSession)
+                : DateTime.now(),
+            budgetByUid: authService.currentUid ?? '',
+            budgetByName: actorName,
+            locked: isLockPolicy,
+          );
+
+      if (mounted) {
+        setState(() {
+          _localLiveSession = confirmedSession;
+        });
+      }
+
+      if (mounted) {
         showStickerSnackbar(
           context,
           message: 'Budget grup dipasang: $formattedBudget! Klik "Catat Belanja" untuk mulai.',
@@ -399,7 +433,10 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
     final serverNowMs = clockSync.serverNowMs;
     // Nol delay: Siaran dikirim seketika, animasi langsung berjalan lancar dan responsif
     final startAtMs = serverNowMs;
-    const durationMs = 3800;
+    final durationMs = context
+        .putarTheme
+        .scaleDuration(const Duration(milliseconds: 3800))
+        .inMilliseconds;
     final spinSessionId = 'sess_${serverNowMs}_${secureRandom.nextInt(9999)}';
     _currentSpinSessionId = spinSessionId;
 
@@ -426,7 +463,7 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
       ref.read(groupServiceProvider).broadcastLivePlay(activeGid, livePlay);
     }
 
-    _spinController.duration = const Duration(milliseconds: durationMs);
+    _spinController.duration = Duration(milliseconds: durationMs);
     _spinAnimation = Tween<double>(
       begin: _currentRotationAngle,
       end: targetAngle,
@@ -439,7 +476,11 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
 
     // Animasi putaran langsung dimulai seketika (0ms delay)
     SoundService.instance.play(Sfx.wheelSpin);
-    HapticFeedback.mediumImpact();
+    if (context.putarTheme.lightHaptics) {
+      HapticFeedback.lightImpact();
+    } else {
+      HapticFeedback.mediumImpact();
+    }
     _spinController.forward(from: 0.0);
   }
 
@@ -469,7 +510,11 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
     if (crossed) {
       _lastAngleForHaptic = newAngle;
       SoundService.instance.play(Sfx.wheelTick1);
-      HapticFeedback.selectionClick();
+      if (_cacheTheme.lightHaptics) {
+        HapticFeedback.lightImpact();
+      } else {
+        HapticFeedback.selectionClick();
+      }
     }
 
     setState(() {
@@ -533,8 +578,9 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
 
     if (rawGroup == null) {
       if (activeGroupId != null && activeGroupId.isNotEmpty) {
-        return Scaffold(
+        return PutarScaffold(
           backgroundColor: t.bg,
+          watermarkSlot: PutarWatermarkKeys.wheel,
           body: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -580,10 +626,8 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
 
     // Keamanan: Jika user bukan pemilik dan bukan lagi anggota dalam daftar grup ini,
     // langsung bersihkan akses grup dan tampilkan antarmuka tanpa grup.
-    final myName = authService.displayName?.toLowerCase().trim();
-    final isCurrentUserMember = members.any((m) =>
-        authService.isCurrentUser(m.uid) ||
-        (myName != null && myName.isNotEmpty && m.name.toLowerCase().trim() == myName));
+    final isCurrentUserMember =
+        ref.read(groupServiceProvider).isCurrentUserMember(group, members);
     if (myUid.isNotEmpty && !isOwner && members.isNotEmpty && !isCurrentUserMember) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -619,6 +663,8 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
     // Gunakan sesi live lokal yang baru saja selesai berputar (0ms) jika ada, atau sinkronkan dengan database
     if (_localLiveSession != null &&
         (group.activeSession?.sessionId == _localLiveSession!.sessionId ||
+            (group.activeSession != null &&
+                group.activeSession!.startedAt.isAfter(_localLiveSession!.startedAt)) ||
             ref.read(groupServiceProvider).isSessionEnded(group.id, _localLiveSession))) {
       _localLiveSession = null;
     }
@@ -669,8 +715,9 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
         ? (remainingBudget / session.budget).clamp(0.0, 1.0)
         : 1.0;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.wheel,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -818,7 +865,9 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
               _buildPresenceBar(t, members, group.id),
               const SizedBox(height: 12),
               if (t.wheelDecor == PutarWheelDecor.ears)
-                const SizedBox(height: 18),
+                const SizedBox(height: 18)
+              else if (t.wheelDecor != PutarWheelDecor.none)
+                const SizedBox(height: 24),
 
               // 4. Roda Putar Interaktif
               _buildInteractiveWheel(
@@ -831,7 +880,13 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 group: group,
                 sessionActive: session != null,
               ),
-              const SizedBox(height: 16),
+              SizedBox(
+                height: (t.wheelDecor == PutarWheelDecor.bulbs ||
+                        t.wheelDecor == PutarWheelDecor.lifebuoy ||
+                        t.wheelDecor == PutarWheelDecor.arcadeFrame)
+                    ? 22
+                    : 16,
+              ),
 
               // 5. Kartu Putaran Terakhir
               _buildLastSpinCard(t, group, session),
@@ -856,10 +911,14 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                     StickerButton.large(
                       text: 'MULAI DATE (${RupiahFormatter.formatCompact(group.fixedBudget)})',
                       backgroundColor: t.danger,
-                      textColor: t.ink,
+                      textColor: t.textOn(t.danger),
                       onPressed: () async {
                         SoundService.instance.play(Sfx.wheelLand);
-                        HapticFeedback.heavyImpact();
+                        if (t.lightHaptics) {
+                          HapticFeedback.lightImpact();
+                        } else {
+                          HapticFeedback.heavyImpact();
+                        }
                         await ref.read(groupServiceProvider).startFixedSession(
                               gid: group.id,
                               fixedBudget: group.fixedBudget,
@@ -879,11 +938,15 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                           child: StickerButton.large(
                             text: 'MULAI DATE BARU',
                             backgroundColor: t.surface,
-                            textColor: t.ink,
+                            textColor: t.textOn(t.surface),
                             borderColor: t.ink,
                             onPressed: () async {
                               SoundService.instance.play(Sfx.wheelLand);
-                              HapticFeedback.heavyImpact();
+                              if (t.lightHaptics) {
+                                HapticFeedback.lightImpact();
+                              } else {
+                                HapticFeedback.heavyImpact();
+                              }
                               await ref.read(groupServiceProvider).startFixedSession(
                                     gid: group.id,
                                     fixedBudget: group.fixedBudget,
@@ -902,7 +965,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                           child: StickerButton.large(
                             text: 'CATAT JAJAN',
                             backgroundColor: t.danger,
-                            textColor: t.ink,
                             onPressed: () {
                               SoundService.instance.play(Sfx.uiTap);
                               ref.read(appScopeProvider.notifier).state = AppScope.grup;
@@ -918,7 +980,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                   StickerButton.large(
                     text: 'MENUNGGU PEMILIK MEMULAI DATE',
                     backgroundColor: t.surface,
-                    textColor: t.ink,
                     borderColor: t.ink,
                     onPressed: () => _showNonOwnerBlockedFeedback(ownerName, isFixed: true),
                   ),
@@ -990,7 +1051,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 StickerButton.large(
                   text: _isSpinning ? 'MEMUTAR...' : 'ULANGI BUDGET',
                   backgroundColor: t.danger,
-                  textColor: t.ink,
                   onPressed: _isSpinning
                       ? null
                       : () async {
@@ -1011,16 +1071,16 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 StickerButton.large(
                   text: 'AKHIRI DATE GRUP',
                   backgroundColor: t.secondary,
-                  textColor: t.ink,
                   borderColor: t.ink,
                   onPressed: () => _confirmEndSession(group),
                 ),
               ] else if (canSpin) ...[
                 // Mode Dari Permainan (bisa memutar roda)
                 StickerButton.large(
-                  text: _isSpinning ? 'MEMUTAR...' : 'PUTAR RODA',
+                  text: _isSpinning
+                      ? 'MEMUTAR...'
+                      : t.text(PutarCopyKeys.wheelSpinButton),
                   backgroundColor: t.danger,
-                  textColor: t.ink,
                   onPressed: _isSpinning ? null : () => _spinWheel(canSpin: true, ownerName: ownerName),
                 ),
                 const SizedBox(height: 10),
@@ -1078,7 +1138,7 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                             style: t.buttonSmall.copyWith(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: t.ink,
+                              color: t.textOn(t.secondary),
                             ),
                           ),
                         ),
@@ -1091,7 +1151,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 StickerButton.large(
                   text: 'Date berjalan · permainan terkunci',
                   backgroundColor: t.surface,
-                  textColor: t.ink,
                   borderColor: t.ink,
                   onPressed: () {
                     InAppToast.show(
@@ -1105,7 +1164,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 StickerButton.large(
                   text: 'Hanya pemilik yang bisa memutar',
                   backgroundColor: t.surface,
-                  textColor: t.ink,
                   borderColor: t.ink,
                   onPressed: () {
                     InAppToast.show(
@@ -1161,15 +1219,7 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
               ],
               if (session != null) ...[
                 const SizedBox(height: 12),
-                StickerButton.large(
-                  text: '+ CATAT BELANJA / JAJAN',
-                  backgroundColor: t.accentMint,
-                  textColor: t.ink,
-                  onPressed: () {
-                    ref.read(appScopeProvider.notifier).state = AppScope.grup;
-                    context.go('/catatan');
-                  },
-                ),
+                GroupGoToNotesButton(groupId: group.id),
               ],
               const SizedBox(height: 20),
             ],
@@ -1335,7 +1385,11 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
   }) {
     final t = context.putarTheme;
     SoundService.instance.play(Sfx.uiTap);
-    HapticFeedback.selectionClick();
+    if (t.lightHaptics) {
+      HapticFeedback.lightImpact();
+    } else {
+      HapticFeedback.selectionClick();
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -1375,7 +1429,7 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                       style: t.buttonSmall.copyWith(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: t.ink,
+                        color: t.textOn(t.secondary),
                       ),
                     ),
                   ),
@@ -1417,7 +1471,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 StickerButton.large(
                   text: 'UBAH KE MODE PUTAR RODA',
                   backgroundColor: t.danger,
-                  textColor: t.ink,
                   onPressed: () async {
                     Navigator.of(ctx).pop();
                     await ref.read(groupServiceProvider).updateGroupBudgetSettings(
@@ -1440,7 +1493,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
               StickerButton.large(
                 text: 'PUTAR RODA ISENG (SERU-SERUAN)',
                 backgroundColor: t.accentMint,
-                textColor: t.ink,
                 onPressed: () {
                   Navigator.of(ctx).pop();
                   _spinWheel(
@@ -1454,7 +1506,6 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
               StickerButton.large(
                 text: 'MENGERTI',
                 backgroundColor: t.surface,
-                textColor: t.ink,
                 borderColor: t.ink,
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
@@ -1482,6 +1533,7 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
           final wheelCenter = Offset(size / 2, size / 2);
 
           return Stack(
+            clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
               GestureDetector(
@@ -1541,8 +1593,8 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                   ),
                 ),
               ),
-              if (t.mascot == PutarMascotKind.mochi)
-                MochiWidget(
+              if (t.mascot != null)
+                ThemeMascotWidget(
                   size: 52.0 * (size / 300.0),
                   expression: _isSpinning
                       ? MochiExpression.wow
@@ -1589,7 +1641,10 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
               alignment: Alignment.center,
               child: CustomPaint(
                 size: const Size(18, 18),
-                painter: CustomSyncArrowsPainter(color: t.ink, strokeWidth: 2.2),
+                painter: CustomSyncArrowsPainter(
+                  color: t.textOn(isFixed ? t.accentMint : t.secondary),
+                  strokeWidth: 2.2,
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -1741,23 +1796,14 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
           const SizedBox(height: 6),
 
           // Progress Bar
-          Container(
+          ThemedProgressBar(
+            progress: progress,
+            fillColor: progress > 0.35 ? t.accentMint : t.danger,
             height: 16,
-            decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: t.ink, width: t.subtleBorderWidth),
-            ),
-            child: FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: progress,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: progress > 0.35 ? t.accentMint : t.danger,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-              ),
-            ),
+            borderRadius: t.progressStyle == PutarProgressStyle.segmentedBlocks
+                ? t.cardRadius
+                : 10,
+            borderWidth: t.subtleBorderWidth,
           ),
         ],
       ),
@@ -1765,8 +1811,9 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
   }
 
   Widget _buildNoGroupScaffold(PutarTheme t) {
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.wheel,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
@@ -1851,7 +1898,10 @@ class _GroupWheelViewState extends ConsumerState<GroupWheelView>
                 alignment: Alignment.center,
                 child: CustomPaint(
                   size: const Size(36, 36),
-                  painter: CustomCrownPainter(color: t.ink, strokeWidth: 2.8),
+                  painter: CustomCrownPainter(
+                    color: t.textOn(t.secondary),
+                    strokeWidth: 2.8,
+                  ),
                 ),
               ),
               const SizedBox(height: 20),

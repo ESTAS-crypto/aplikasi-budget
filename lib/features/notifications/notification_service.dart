@@ -8,6 +8,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../../core/theme/putar_theme.dart';
 import '../../core/utils/rupiah_formatter.dart';
+import '../../core/utils/sound_service.dart';
 import '../../core/notifications/models/notification_intent.dart';
 
 /// Slot fungsional channel notifikasi Android per tema.
@@ -90,6 +91,14 @@ class NotificationService {
 
   static const String smallIconDefault = 'ic_stat_notification';
   static const String smallIconKucing = 'ic_stat_notification_kucing';
+  static const String smallIconWarungSenja = 'ic_stat_notification_warung_senja';
+  static const String smallIconPantaiSantai = 'ic_stat_notification_pantai_santai';
+  static const String smallIconArcadeRetro = 'ic_stat_notification_arcade_retro';
+  static const String smallIconBatikSogan = 'ic_stat_notification_batik_sogan';
+  static const String smallIconSawahTeduh = 'ic_stat_notification_sawah_teduh';
+  static const String smallIconLangitCandi = 'ic_stat_notification_langit_candi';
+  static const String smallIconSakuraPink = 'ic_stat_notification_sakura_pink';
+  static const String smallIconSamuraiKumo = 'ic_stat_notification_samurai_kumo';
 
   static const int notificationOngoingId = 1001;
   static const int notificationWarningId = 1002;
@@ -114,22 +123,82 @@ class NotificationService {
   /// Tema yang sedang aktif digunakan oleh `NotificationService`.
   PutarTheme get activeTheme => _activeTheme;
 
+  /// Mengembalikan nama resource ikon status bar monokrom sesuai tema aktif.
+  static String smallIconForTheme(PutarTheme theme) {
+    switch (theme.notificationChannelSuffix.trim().toLowerCase()) {
+      case 'kucing':
+        return smallIconKucing;
+      case 'warung_senja':
+        return smallIconWarungSenja;
+      case 'pantai_santai':
+        return smallIconPantaiSantai;
+      case 'arcade_retro':
+        return smallIconArcadeRetro;
+      case 'batik_sogan':
+        return smallIconBatikSogan;
+      case 'sawah_teduh':
+        return smallIconSawahTeduh;
+      case 'langit_candi':
+        return smallIconLangitCandi;
+      case 'sakura_pink':
+        return smallIconSakuraPink;
+      case 'samurai_kumo':
+        return smallIconSamuraiKumo;
+      default:
+        return smallIconDefault;
+    }
+  }
+
   /// Mengembalikan konfigurasi channel & ikon Android sesuai tema dan slot.
   static NotificationChannelConfig channelConfigForTheme(
     PutarTheme theme,
     NotificationChannelSlot slot,
   ) {
-    final isKucing = theme.notificationChannelSuffix == 'kucing';
-    final icon = isKucing ? smallIconKucing : smallIconDefault;
-    final accent = isKucing ? theme.primary : PutarTheme.kPasarMalamTomat;
+    final suffix = theme.notificationChannelSuffix.trim().toLowerCase();
+    final isDefault = suffix.isEmpty || suffix == 'pasar_malam';
+    final isKucing = suffix == 'kucing';
+    final normalizedPack = SoundService.normalizeSoundPackId(theme.soundPackId);
+    final soundSuffix = switch (normalizedPack) {
+      SoundService.kucingSoundPackId => '_kucing',
+      SoundService.sakuraSoundPackId => '_sakura',
+      SoundService.samuraiSoundPackId => '_samurai',
+      _ => '',
+    };
+    final icon = smallIconForTheme(theme);
+    final accent = isDefault ? PutarTheme.kPasarMalamTomat : theme.primary;
+
+    String buildChannelId(String defaultId, String baseKey) {
+      if (isDefault) return defaultId;
+      if (isKucing) {
+        switch (baseKey) {
+          case 'ongoing':
+            return channelOngoingKucingId;
+          case 'warning':
+            return channelWarningKucingId;
+          case 'reminder':
+            return channelReminderKucingId;
+          case 'expense_logged':
+            return channelExpenseLoggedKucingId;
+          case 'group_activity':
+            return channelGroupActivityKucingId;
+        }
+      }
+      return 'channel_${baseKey}_${suffix}_v1';
+    }
+
+    String buildChannelName(String defaultName) {
+      if (isDefault) return defaultName;
+      final label = isKucing ? 'Kucing Manis' : theme.displayName;
+      return '$defaultName ($label)';
+    }
 
     switch (slot) {
       case NotificationChannelSlot.ongoing:
         return NotificationChannelConfig(
-          channelId: isKucing ? channelOngoingKucingId : channelOngoingId,
-          channelName: isKucing
-              ? 'Lagi Ngedate (Kucing Manis)'
-              : 'Lagi Ngedate (Ongoing)',
+          channelId: buildChannelId(channelOngoingId, 'ongoing'),
+          channelName: isDefault
+              ? 'Lagi Ngedate (Ongoing)'
+              : buildChannelName('Lagi Ngedate'),
           description:
               'Notifikasi persisten memantau sisa budget selama date berlangsung',
           importance: Importance.low,
@@ -142,65 +211,55 @@ class NotificationService {
         );
       case NotificationChannelSlot.warning:
         return NotificationChannelConfig(
-          channelId: isKucing ? channelWarningKucingId : channelWarningId,
-          channelName: isKucing
-              ? 'Peringatan Budget (Kucing Manis)'
-              : 'Peringatan Budget',
+          channelId: buildChannelId(channelWarningId, 'warning'),
+          channelName: buildChannelName('Peringatan Budget'),
           description:
               'Peringatan ketika budget jajan mencapai 80% atau lebih',
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,
-          soundResource: isKucing ? 'notif_warning_kucing' : 'notif_warning',
+          soundResource: 'notif_warning$soundSuffix',
           enableVibration: true,
           smallIcon: icon,
           accentColor: accent,
         );
       case NotificationChannelSlot.reminder:
         return NotificationChannelConfig(
-          channelId: isKucing ? channelReminderKucingId : channelReminderId,
-          channelName: isKucing
-              ? 'Pengingat & Streak (Kucing Manis)'
-              : 'Pengingat & Streak',
+          channelId: buildChannelId(channelReminderId, 'reminder'),
+          channelName: buildChannelName('Pengingat & Streak'),
           description:
               'Pengingat kencan mingguan Jumat 18:00 dan selebrasi streak lolos',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
           playSound: true,
-          soundResource: isKucing ? 'notif_reminder_kucing' : 'notif_reminder',
+          soundResource: 'notif_reminder$soundSuffix',
           enableVibration: true,
           smallIcon: icon,
           accentColor: accent,
         );
       case NotificationChannelSlot.expenseLogged:
         return NotificationChannelConfig(
-          channelId:
-              isKucing ? channelExpenseLoggedKucingId : channelExpenseLoggedId,
-          channelName: isKucing
-              ? 'Pencatatan Jajan (Kucing Manis)'
-              : 'Pencatatan Jajan',
+          channelId: buildChannelId(channelExpenseLoggedId, 'expense_logged'),
+          channelName: buildChannelName('Pencatatan Jajan'),
           description: 'Notifikasi status bar setiap kali jajan baru dicatat',
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,
-          soundResource: isKucing ? 'notif_warning_kucing' : 'notif_warning',
+          soundResource: 'notif_warning$soundSuffix',
           enableVibration: true,
           smallIcon: icon,
           accentColor: accent,
         );
       case NotificationChannelSlot.groupActivity:
         return NotificationChannelConfig(
-          channelId:
-              isKucing ? channelGroupActivityKucingId : channelGroupActivityId,
-          channelName: isKucing
-              ? 'Aktivitas Grup (Kucing Manis)'
-              : 'Aktivitas Grup',
+          channelId: buildChannelId(channelGroupActivityId, 'group_activity'),
+          channelName: buildChannelName('Aktivitas Grup'),
           description:
               'Notifikasi aktivitas belanja dan putaran roda anggota grup',
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,
-          soundResource: isKucing ? 'notif_reminder_kucing' : 'notif_reminder',
+          soundResource: 'notif_reminder$soundSuffix',
           enableVibration: true,
           smallIcon: icon,
           accentColor: accent,
@@ -271,7 +330,7 @@ class NotificationService {
         AndroidFlutterLocalNotificationsPlugin>();
 
     if (androidPlugin != null) {
-      for (final theme in PutarTheme.allThemes) {
+      for (final theme in PutarTheme.registeredThemes) {
         for (final slot in NotificationChannelSlot.values) {
           final cfg = channelConfigForTheme(theme, slot);
           await androidPlugin.createNotificationChannel(cfg.toAndroidChannel());
@@ -434,7 +493,7 @@ class NotificationService {
 
     await _plugin.show(
       notificationOngoingId,
-      'Lagi ngedate · sisa ${RupiahFormatter.format(remainingBudget)}',
+      '${_activeTheme.text(PutarCopyKeys.trackerSubtitle)} · sisa ${RupiahFormatter.format(remainingBudget)}',
       'Terpakai ${RupiahFormatter.format(spentAmount)} dari ${RupiahFormatter.format(totalBudget)}',
       details,
     );
@@ -465,13 +524,13 @@ class NotificationService {
           ? RawResourceAndroidNotificationSound(cfg.soundResource!)
           : null,
       playSound: cfg.playSound,
-      actions: const <AndroidNotificationAction>[
+      actions: <AndroidNotificationAction>[
         AndroidNotificationAction(
           actionCatatJajan,
-          'Catat jajan',
+          _activeTheme.text(PutarCopyKeys.trackerAddButton),
           showsUserInterface: true,
         ),
-        AndroidNotificationAction(
+        const AndroidNotificationAction(
           actionLihatSisa,
           'Lihat sisa',
           showsUserInterface: true,
@@ -550,12 +609,13 @@ class NotificationService {
     }
 
     final cfg = _configFor(NotificationChannelSlot.reminder);
-    final isKucing = _activeTheme.notificationChannelSuffix == 'kucing';
-    final reminderTitle =
-        isKucing ? 'Mochi lagi nunggu kamu' : 'Roda lagi nunggu kamu';
-    final reminderBody = isKucing
+    final suffix = _activeTheme.notificationChannelSuffix.trim().toLowerCase();
+    final reminderTitle = _activeTheme.text(PutarCopyKeys.wheelWaiting);
+    final reminderBody = suffix == 'kucing'
         ? 'Jumat malam waktunya putar roda sama Mochi. Siapa tau dapat 150k.'
-        : 'Jumat malam waktunya putar. Siapa tau dapat 150k.';
+        : (suffix == 'pantai_santai'
+            ? 'Jumat sore waktunya putar. Siapa tau dapat 150k.'
+            : 'Jumat malam waktunya putar. Siapa tau dapat 150k.');
 
     final androidDetails = AndroidNotificationDetails(
       cfg.channelId,
@@ -645,7 +705,10 @@ class NotificationService {
 
     await _plugin.show(
       notificationStreakId,
-      'Streak $streakWeeks minggu!',
+      _activeTheme.text(
+        PutarCopyKeys.streakWeeks,
+        params: {'weeks': '$streakWeeks'},
+      ),
       'Kamu lolos budget lagi minggu ini. Pertahankan.',
       details,
     );
@@ -758,13 +821,13 @@ class NotificationService {
       color: cfg.accentColor,
       icon: cfg.smallIcon,
       actions: isExpense && buffer.length == 1
-          ? const [
+          ? [
               AndroidNotificationAction(
                 actionCatatJajan,
-                'Catat jajan',
+                _activeTheme.text(PutarCopyKeys.trackerAddButton),
                 showsUserInterface: true,
               ),
-              AndroidNotificationAction(
+              const AndroidNotificationAction(
                 actionLihatSisa,
                 'Lihat sisa',
                 showsUserInterface: true,
@@ -837,16 +900,18 @@ class NotificationService {
     bool useCustomSound = true;
     List<AndroidNotificationAction>? actions;
 
+    final catatLabel = _activeTheme.text(PutarCopyKeys.trackerAddButton);
+
     switch (intent.category) {
       case NotificationCategory.spin:
         slot = NotificationChannelSlot.groupActivity;
-        actions = const [
+        actions = [
           AndroidNotificationAction(
             actionCatatJajan,
-            'Catat jajan',
+            catatLabel,
             showsUserInterface: true,
           ),
-          AndroidNotificationAction(
+          const AndroidNotificationAction(
             actionLihatSisa,
             'Lihat budget',
             showsUserInterface: true,
@@ -857,13 +922,13 @@ class NotificationService {
       case NotificationCategory.budgetWarning80:
       case NotificationCategory.budgetOver:
         slot = NotificationChannelSlot.warning;
-        actions = const [
+        actions = [
           AndroidNotificationAction(
             actionCatatJajan,
-            'Catat jajan',
+            catatLabel,
             showsUserInterface: true,
           ),
-          AndroidNotificationAction(
+          const AndroidNotificationAction(
             actionLihatSisa,
             'Lihat sisa',
             showsUserInterface: true,
@@ -873,13 +938,13 @@ class NotificationService {
 
       case NotificationCategory.expense:
         slot = NotificationChannelSlot.groupActivity;
-        actions = const [
+        actions = [
           AndroidNotificationAction(
             actionCatatJajan,
-            'Catat jajan',
+            catatLabel,
             showsUserInterface: true,
           ),
-          AndroidNotificationAction(
+          const AndroidNotificationAction(
             actionLihatSisa,
             'Lihat sisa',
             showsUserInterface: true,

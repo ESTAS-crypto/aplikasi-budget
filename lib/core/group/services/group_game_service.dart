@@ -68,9 +68,19 @@ class GroupGameService {
   }) async {
     final uid = await authService.ensureSignedIn();
     final actorName = authService.displayName ?? 'Anggota';
-    final now = DateTime.now();
 
-    final currentGroup = groupService.getLocalGroup(gid) ?? await groupService.fetchGroup(gid);
+    GroupModel? currentGroup = groupService.getLocalGroup(gid);
+    if (groupService.supabase != null || groupService.firestore != null) {
+      try {
+        final fetched = await groupService
+            .fetchGroup(gid)
+            .timeout(const Duration(seconds: 4));
+        if (fetched != null) {
+          currentGroup = fetched;
+        }
+      } catch (_) {}
+    }
+    currentGroup ??= await groupService.fetchGroup(gid);
     if (currentGroup == null) {
       return const ClaimSessionResult(
         success: false,
@@ -80,17 +90,22 @@ class GroupGameService {
 
     final isOwner = currentGroup.isOwner(uid) || authService.isCurrentUser(currentGroup.ownerUid);
 
+    // Abaikan sesi lokal jika sessionId-nya sama dengan customSessionId (optimistic update dari roda lokal)
+    final rawExistingSession = (customSessionId != null &&
+            currentGroup.activeSession?.sessionId == customSessionId)
+        ? null
+        : currentGroup.activeSession;
+    final existingSession = groupService.isSessionEnded(gid, rawExistingSession)
+        ? null
+        : rawExistingSession;
+    final now = groupService.getMonotonicGroupNow(gid, existingSession);
+
     final effectiveSessionId = customSessionId ??
         'sess_${now.millisecondsSinceEpoch}_${Random().nextInt(9999)}';
     final effectiveEventId = customEventId ??
         'evt_${now.millisecondsSinceEpoch}_${Random().nextInt(999)}';
 
     // 1. Validasi hak bermain (F1 canPlay & PlayDenied)
-    // Abaikan sesi lokal jika sessionId-nya sama dengan customSessionId (optimistic update dari roda lokal)
-    final existingSession = (customSessionId != null &&
-            currentGroup.activeSession?.sessionId == customSessionId)
-        ? null
-        : currentGroup.activeSession;
     final perm = evaluateCanPlay(
       group: currentGroup,
       session: existingSession,
@@ -302,7 +317,6 @@ class GroupGameService {
   }) async {
     final uid = await authService.ensureSignedIn();
     final actorName = authService.displayName ?? 'Anggota';
-    final now = DateTime.now();
 
     final currentGroup = await groupService.fetchGroup(gid) ?? groupService.getLocalGroup(gid);
     if (currentGroup == null) {
@@ -324,6 +338,7 @@ class GroupGameService {
       );
     }
 
+    final now = groupService.getMonotonicGroupNow(gid, currentGroup.activeSession);
     final sessionId = 'sess_${now.millisecondsSinceEpoch}_${Random().nextInt(9999)}';
     final newSession = GroupSessionModel(
       sessionId: sessionId,

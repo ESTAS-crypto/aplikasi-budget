@@ -7,8 +7,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:putar_jajan/core/group/widgets/in_app_banner.dart';
 
+import 'package:putar_jajan/core/resources/resource_pack_models.dart';
+import 'package:putar_jajan/core/resources/resource_pack_providers.dart';
+import 'package:putar_jajan/core/resources/resource_pack_service.dart';
 import 'package:putar_jajan/core/theme/app_theme.dart';
 import 'package:putar_jajan/core/theme/theme_controller.dart';
+import 'package:putar_jajan/core/updates/app_update_models.dart';
+import 'package:putar_jajan/core/updates/app_update_providers.dart';
+import 'package:putar_jajan/core/updates/app_update_service.dart';
 import 'package:putar_jajan/core/utils/sound_service.dart';
 import 'package:putar_jajan/core/group/services/group_auth_service.dart';
 import 'package:putar_jajan/core/group/services/group_service.dart';
@@ -18,6 +24,39 @@ import 'package:putar_jajan/features/notifications/notification_service.dart';
 import 'package:putar_jajan/features/settings/screens/settings_screen.dart';
 import 'package:putar_jajan/features/settings/screens/theme_selection_screen.dart';
 import 'package:putar_jajan/features/settings/widgets/bookmark_tab_bar.dart';
+
+class _StubUpdateService extends AppUpdateService {
+  _StubUpdateService(this.result)
+      : super(manifestUrl: 'https://update.example.test/version.json');
+
+  final AppUpdateCheckResult result;
+
+  @override
+  Future<AppUpdateCheckResult> checkForUpdate() async => result;
+
+  @override
+  Future<String> getCurrentVersionName() async =>
+      result.currentVersionName;
+}
+
+class _StubResourcePackService extends ResourcePackSyncService {
+  _StubResourcePackService({bool configured = true})
+      : super(
+          manifestUrl:
+              configured ? 'https://cdn.example.test/resources.json' : '',
+        );
+
+  @override
+  Future<ResourcePackSyncResult> sync({
+    ResourcePackProgressCallback? onProgress,
+    ResourcePackCancelToken? cancelToken,
+  }) async {
+    return ResourcePackSyncResult(
+      updatedPacks: const [],
+      checkedAt: DateTime(2026),
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -79,14 +118,24 @@ void main() {
     NotificationService.instance.resetThemeForTest();
   });
 
-  Widget createSettingsTestWidget({int initialTab = 0}) {
+  Widget createSettingsTestWidget({
+    int initialTab = 0,
+    PutarTheme initialTheme = PutarTheme.pasarMalam,
+    AppUpdateService? appUpdateService,
+    ResourcePackSyncService? resourcePackSyncService,
+  }) {
     return ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(testPrefs),
-        initialThemeProvider.overrideWithValue(PutarTheme.pasarMalam),
+        initialThemeProvider.overrideWithValue(initialTheme),
         groupAuthServiceProvider.overrideWithValue(testAuthService),
         groupServiceProvider.overrideWithValue(testGroupService),
         groupNotificationSettingsServiceProvider.overrideWithValue(testSettingsService),
+        if (appUpdateService != null)
+          appUpdateServiceProvider.overrideWithValue(appUpdateService),
+        if (resourcePackSyncService != null)
+          resourcePackSyncServiceProvider
+              .overrideWithValue(resourcePackSyncService),
       ],
       child: Consumer(
         builder: (context, ref, _) {
@@ -302,5 +351,238 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
     });
+
+    testWidgets(
+      'Horizontal scroll pada KARTU 1: TEMA menampilkan kelima tema & mengganti ke Warung Senja / Arcade Retro live',
+      (tester) async {
+        await tester.pumpWidget(createSettingsTestWidget());
+        await tester.pumpAndSettle();
+
+        final scrollFinder = find.byKey(const ValueKey('settings_theme_scroll'));
+        expect(scrollFinder, findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Warung Senja'),
+          120.0,
+          scrollable: find.descendant(
+            of: scrollFinder,
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.tap(find.text('Warung Senja'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dipakai: Warung Senja'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Arcade Retro'),
+          120.0,
+          scrollable: find.descendant(
+            of: scrollFinder,
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.tap(find.text('Arcade Retro'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dipakai: Arcade Retro'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Sakelar Musik latar tampil untuk tema ber-bgm dan tersimpan per pengguna',
+      (tester) async {
+        addTearDown(() async {
+          SoundService.instance.resetBgmStateForTest();
+          await SoundService.instance.setBgmEnabled(false);
+        });
+
+        // Semua tema kini punya bgm.wav -> baris Musik latar tampil.
+        await tester.pumpWidget(createSettingsTestWidget());
+        await tester.pumpAndSettle();
+        expect(find.text('Musik latar'), findsOneWidget);
+        var toggleLabels = tester
+            .widgetList<SettingToggle>(find.byType(SettingToggle))
+            .map((t) => t.label)
+            .toList();
+        expect(toggleLabels, containsAllInOrder(['Suara', 'Getar', 'Musik latar']));
+        expect(testPrefs.getBool(SoundService.bgmEnabledPrefsKey), isNot(isTrue));
+
+        for (final theme in [PutarTheme.sakuraPink, PutarTheme.samuraiKumo]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          await tester.pumpWidget(createSettingsTestWidget(initialTheme: theme));
+          // Latar Sakura memiliki animasi kelopak berulang; gunakan pump
+          // berdurasi tetap alih-alih pumpAndSettle.
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+
+          expect(find.text('Musik latar'), findsOneWidget, reason: theme.id);
+          toggleLabels = tester
+              .widgetList<SettingToggle>(find.byType(SettingToggle))
+              .map((t) => t.label)
+              .toList();
+          final getarIndex = toggleLabels.indexOf('Getar');
+          expect(getarIndex, greaterThanOrEqualTo(0), reason: theme.id);
+          expect(
+            toggleLabels.indexOf('Musik latar'),
+            equals(getarIndex + 1),
+            reason: 'Musik latar tepat setelah Getar pada ${theme.id}',
+          );
+
+          final bgmToggle = find.byWidgetPredicate(
+            (w) => w is SettingToggle && w.label == 'Musik latar',
+          );
+          expect(bgmToggle, findsOneWidget);
+          expect(tester.widget<SettingToggle>(bgmToggle).value, isFalse);
+
+          await tester.ensureVisible(bgmToggle);
+          await tester.pump(const Duration(milliseconds: 200));
+          await tester.tap(bgmToggle);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+
+          expect(SoundService.instance.isBgmEnabled, isTrue, reason: theme.id);
+          expect(testPrefs.getBool(SoundService.bgmEnabledPrefsKey), isTrue,
+              reason: theme.id);
+          expect(tester.widget<SettingToggle>(bgmToggle).value, isTrue,
+              reason: theme.id);
+
+          await tester.tap(bgmToggle);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(SoundService.instance.isBgmEnabled, isFalse, reason: theme.id);
+          expect(testPrefs.getBool(SoundService.bgmEnabledPrefsKey), isFalse,
+              reason: theme.id);
+          expect(tester.widget<SettingToggle>(bgmToggle).value, isFalse,
+              reason: theme.id);
+        }
+        // Lepas pohon tema Sakura sebelum tearDown agar ticker berhenti.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'Kartu Pembaruan aplikasi menampilkan versi & pesan bila server belum diatur',
+      (tester) async {
+        final service = AppUpdateService(manifestUrl: '');
+        await tester.pumpWidget(
+          createSettingsTestWidget(appUpdateService: service),
+        );
+        await tester.pumpAndSettle();
+
+        final checkButton = find.byKey(const ValueKey('check_update_button'));
+        await tester.ensureVisible(checkButton);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pembaruan aplikasi'), findsOneWidget);
+        expect(find.text('Versi terpasang: v1.0.0'), findsOneWidget);
+        expect(find.text('Cek pembaruan'), findsOneWidget);
+
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        expect(find.text('Pembaruan belum diatur'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('app_update_message_ok')));
+        await tester.pumpAndSettle();
+        expect(find.text('Pembaruan belum diatur'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Cek pembaruan dari Pengaturan membuka dialog pembaruan tersedia',
+      (tester) async {
+        final info = AppUpdateInfo.fromJson({
+          'versionCode': 3,
+          'versionName': '1.3.0',
+          'apkUrl': 'https://update.example.test/putar-jajan.apk',
+          'sha256': 'a' * 64,
+          'releaseNotes': 'Perbaikan performa',
+        });
+        final service = _StubUpdateService(
+          AppUpdateCheckResult(
+            info: info,
+            currentVersionCode: 1,
+            currentVersionName: '1.0.0',
+            updateAvailable: true,
+          ),
+        );
+        await tester.pumpWidget(
+          createSettingsTestWidget(appUpdateService: service),
+        );
+        await tester.pumpAndSettle();
+
+        final checkButton = find.byKey(const ValueKey('check_update_button'));
+        await tester.ensureVisible(checkButton);
+        await tester.pumpAndSettle();
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pembaruan tersedia'), findsOneWidget);
+        expect(find.text('Versi baru v1.3.0'), findsOneWidget);
+        expect(find.textContaining('Perbaikan performa'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('app_update_later_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Pembaruan tersedia'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Kartu Konten tambahan menampilkan pesan bila katalog belum diatur',
+      (tester) async {
+        final service = _StubResourcePackService(configured: false);
+        await tester.pumpWidget(
+          createSettingsTestWidget(resourcePackSyncService: service),
+        );
+        await tester.pumpAndSettle();
+
+        final button = find.byKey(const ValueKey('check_resource_pack_button'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Konten tambahan'), findsOneWidget);
+        expect(find.text('Cek konten'), findsOneWidget);
+        expect(
+          find.textContaining('tanpa pasang ulang APK'),
+          findsOneWidget,
+        );
+
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.text('Konten belum diatur'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('app_update_message_ok')));
+        await tester.pumpAndSettle();
+        expect(find.text('Konten belum diatur'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Cek konten dari Pengaturan membuka dialog sinkronisasi resource pack',
+      (tester) async {
+        final service = _StubResourcePackService();
+        await tester.pumpWidget(
+          createSettingsTestWidget(resourcePackSyncService: service),
+        );
+        await tester.pumpAndSettle();
+
+        final button = find.byKey(const ValueKey('check_resource_pack_button'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Konten tambahan'), findsWidgets);
+        expect(find.textContaining('Semua konten sudah versi terbaru'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('resource_pack_close_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Semua konten sudah versi terbaru'),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('check_resource_pack_button')),
+            findsOneWidget);
+      },
+    );
   });
 }

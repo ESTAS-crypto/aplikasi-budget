@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'putar_theme.dart';
 
 export 'putar_theme.dart';
+export 'putar_theme_registry.dart';
 
 class AppTheme {
   AppTheme._();

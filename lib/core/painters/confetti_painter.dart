@@ -96,6 +96,11 @@ class ConfettiPainter extends CustomPainter {
 class ConfettiField extends StatefulWidget {
   final int particleCount;
 
+  /// Seed tata letak partikel untuk pengujian golden yang deterministik.
+  /// `null` (default) mempertahankan pola acak saat aplikasi berjalan.
+  @visibleForTesting
+  static int? debugSeedOverride;
+
   const ConfettiField({super.key, this.particleCount = 45});
 
   @override
@@ -106,7 +111,7 @@ class _ConfettiFieldState extends State<ConfettiField>
     with SingleTickerProviderStateMixin {
   late AnimationController _tickerController;
   final List<ConfettiParticle> _particles = [];
-  final math.Random _random = math.Random();
+  final math.Random _random = math.Random(ConfettiField.debugSeedOverride);
   bool _initialized = false;
   late ConfettiPainter _painter;
 

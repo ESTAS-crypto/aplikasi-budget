@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../painters/logo_painter.dart';
 import '../painters/mochi_painter.dart';
+import '../painters/theme_mascot_painter.dart';
 import 'putar_theme.dart';
 import 'theme_controller.dart';
 
@@ -37,6 +38,7 @@ class ThemeTransitionOverlay extends StatelessWidget {
             .watch(themeControllerProvider.notifier)
             .transitionSignalListenable;
         return _ThemeTransitionOverlayCore(
+          key: const ValueKey('global_theme_transition_core'),
           signalListenable: listenable,
           child: child,
         );
@@ -47,6 +49,7 @@ class ThemeTransitionOverlay extends StatelessWidget {
 
 class _ThemeTransitionOverlayCore extends StatefulWidget {
   const _ThemeTransitionOverlayCore({
+    super.key,
     required this.signalListenable,
     required this.child,
   });
@@ -87,8 +90,11 @@ class _ThemeTransitionOverlayCoreState
   }
 
   void _onAnimationStatus(AnimationStatus status) {
-    if ((status == AnimationStatus.completed ||
-            status == AnimationStatus.dismissed) &&
+    // Hanya bersihkan overlay ketika animasi benar-benar selesai (`completed`).
+    // Memanggil `forward(from: 0.0)` dari status `completed` memicu `dismissed`
+    // secara sinkron; jika `dismissed` ikut membersihkan `_activeSignal`, maka
+    // pergantian tema ke-2 dst. akan langsung terhapus sebelum sempat tampil.
+    if (status == AnimationStatus.completed &&
         mounted &&
         _activeSignal != null) {
       setState(() {
@@ -134,11 +140,16 @@ class _ThemeTransitionOverlayCoreState
       }
     }
 
+    if (_controller.isAnimating) {
+      _controller.stop();
+    }
+    _controller.value = 0.0;
+
     setState(() {
       _activeSignal = signal;
       _localOrigin = localPoint;
     });
-    _controller.forward(from: 0.0);
+    _controller.forward();
   }
 
   @override
@@ -159,6 +170,7 @@ class _ThemeTransitionOverlayCoreState
         if (activeSignal != null)
           Positioned.fill(
             child: IgnorePointer(
+              key: const ValueKey('theme_transition_visual_layer'),
               child: RepaintBoundary(
                 child: AnimatedBuilder(
                   animation: _controller,
@@ -219,8 +231,12 @@ class _TransitionVisualLayer extends StatelessWidget {
     final driftY = 14.0 * (1.0 - Curves.easeOutCubic.transform((t / 0.45).clamp(0.0, 1.0))) -
         10.0 * Curves.easeInCubic.transform(((t - 0.55) / 0.45).clamp(0.0, 1.0));
 
-    final isKucing = toTheme.logoStyle == PutarIconStyle.kucing;
     final bellSwing = math.sin(t * math.pi * 4) * (1.0 - t) * 0.22;
+    final mascotPainter = mascotPainterForTheme(
+      toTheme,
+      expression: MochiExpression.happy,
+      bellSwingRadians: bellSwing,
+    );
 
     return Stack(
       children: [
@@ -262,14 +278,10 @@ class _TransitionVisualLayer extends StatelessWidget {
                       ],
                     ),
                     child: Center(
-                      child: isKucing
+                      child: mascotPainter != null
                           ? CustomPaint(
                               size: const Size(56, 56),
-                              painter: MochiPainter.fromTheme(
-                                toTheme,
-                                expression: MochiExpression.happy,
-                                bellSwingRadians: bellSwing,
-                              ),
+                              painter: mascotPainter,
                             )
                           : CustomPaint(
                               size: const Size(50, 50),

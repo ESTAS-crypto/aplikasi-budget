@@ -4,7 +4,8 @@ import 'package:flutter/services.dart';
 import 'putar_theme.dart';
 
 /// Mengelola sinkronisasi ikon launcher Android & ikon TaskDescription
-/// sesuai tema aktif (`pasar_malam` <-> `kucing_manis`).
+/// sesuai tema aktif across 5 tema (`pasar_malam`, `kucing_manis`,
+/// `warung_senja`, `pantai_santai`, `arcade_retro`).
 class AppIconService {
   AppIconService._();
 

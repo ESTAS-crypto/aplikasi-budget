@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/putar_theme.dart';
 import '../../core/painters/nav_icons_painter.dart';
 import '../../core/utils/sound_service.dart';
+import '../../core/widgets/themed_decorations.dart';
 
 class BottomNavBar extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
@@ -73,6 +74,7 @@ class BottomNavBar extends StatelessWidget {
               child: CustomPaint(
                 painter: HistoryNavPainter(
                   color: t.ink,
+                  cutoutColor: currentIndex == 2 ? t.secondary : t.surface,
                   style: t.navIconStyle,
                 ),
               ),
@@ -82,8 +84,9 @@ class BottomNavBar extends StatelessWidget {
       ),
     );
 
+    final Widget navWidget;
     if (t.navBarTopRadius > 0) {
-      return CustomPaint(
+      navWidget = CustomPaint(
         painter: _NavBarFramePainter(
           surfaceColor: t.surface,
           borderColor: t.borderColor,
@@ -92,19 +95,32 @@ class BottomNavBar extends StatelessWidget {
         ),
         child: navContent,
       );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: t.surface,
-        border: Border(
-          top: BorderSide(
-            color: t.borderColor,
-            width: t.borderWidth,
+    } else {
+      navWidget = Container(
+        decoration: BoxDecoration(
+          color: t.surface,
+          border: Border(
+            top: BorderSide(
+              color: t.borderColor,
+              width: t.borderWidth,
+            ),
           ),
         ),
-      ),
-      child: navContent,
+        child: navContent,
+      );
+    }
+
+    if (t.scanlineOpacity <= 0) {
+      return navWidget;
+    }
+
+    return Stack(
+      children: [
+        navWidget,
+        Positioned.fill(
+          child: PutarScanlineOverlay(theme: t),
+        ),
+      ],
     );
   }
 }

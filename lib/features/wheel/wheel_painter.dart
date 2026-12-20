@@ -4,11 +4,13 @@ import '../../core/theme/putar_theme.dart';
 import '../../core/painters/logo_painter.dart';
 import '../../core/painters/mochi_painter.dart';
 import '../../core/painters/paw_painter.dart';
+import '../../core/painters/theme_mascot_painter.dart';
+import '../../core/painters/wheel_decor_painter.dart';
 import '../../core/utils/rupiah_formatter.dart';
 
-/// CustomPainter untuk Roda Putar 300dp
+/// CustomPainter untuk Roda Putar 300dp.
 /// Roda digambar dengan CustomPainter, label di-cache, dibungkus RepaintBoundary,
-/// tanpa saveLayer di loop animasi.
+/// tanpa saveLayer di loop animasi. Dekorasi roda dan pointer dipilih lewat token [PutarTheme].
 class WheelPainter extends CustomPainter {
   final List<int> slots;
   final double rotationAngleDegrees;
@@ -18,6 +20,7 @@ class WheelPainter extends CustomPainter {
   final PutarTheme theme;
   final bool paintHubMascot;
   final MochiExpression mochiExpression;
+  final double decorPhase;
 
   WheelPainter({
     required this.slots,
@@ -28,6 +31,7 @@ class WheelPainter extends CustomPainter {
     this.theme = PutarTheme.pasarMalam,
     this.paintHubMascot = true,
     this.mochiExpression = MochiExpression.normal,
+    this.decorPhase = 0.0,
   });
 
   @override
@@ -38,12 +42,12 @@ class WheelPainter extends CustomPainter {
     final totalSlots = slots.length;
     if (totalSlots == 0) return;
 
-    // 0. Kuping kucing di belakang tepi atas roda (khusus tema Kucing)
-    if (!isMiniPreview && theme.wheelDecor == PutarWheelDecor.ears) {
-      _drawWheelEars(canvas, center, radius, s);
+    // 0. Dekorasi luar roda bertema (sebelum roda agar berada di lapis belakang)
+    if (!isMiniPreview) {
+      _drawWheelDecoration(canvas, center, radius, s);
     }
 
-    // Bayangan keras bawah roda bila tema menggunakannya (Kucing: 0, 7)
+    // Bayangan keras bawah roda bila tema menggunakannya (Kucing / Pantai: 0,7; Warung / Arcade: 6,6)
     if (theme.wheelShadowOffset != Offset.zero) {
       final shadowPaint = Paint()
         ..color = theme.shadowColor
@@ -80,7 +84,6 @@ class WheelPainter extends CustomPainter {
       fillPaint.color = theme.getWheelColor(i);
       final startAngle = i * segAngleRad;
 
-      // Gambar potongan irisan
       canvas.drawArc(
         Rect.fromCircle(center: Offset.zero, radius: radius),
         startAngle,
@@ -89,13 +92,12 @@ class WheelPainter extends CustomPainter {
         fillPaint,
       );
 
-      // Gambar garis pemisah irisan
       final endX = radius * math.cos(startAngle);
       final endY = radius * math.sin(startAngle);
       canvas.drawLine(Offset.zero, Offset(endX, endY), dividerPaint);
     }
 
-    // 2. Gambar label nominal di tiap irisan (hanya pada roda utama, lewati untuk preview mini)
+    // 2. Gambar label nominal di tiap irisan (hanya pada roda utama)
     if (!isMiniPreview) {
       for (int i = 0; i < totalSlots; i++) {
         final textPainter = cachedTextPainters[slots[i]];
@@ -118,7 +120,7 @@ class WheelPainter extends CustomPainter {
       }
     }
 
-    canvas.restore(); // Kembali dari rotasi roda
+    canvas.restore();
 
     // 3. Border luar roda
     canvas.drawCircle(
@@ -129,9 +131,9 @@ class WheelPainter extends CustomPainter {
 
     // Elemen hub tengah dan pointer hanya untuk roda interaktif utama
     if (!isMiniPreview) {
-      // 4. Center Hub putih (34dp di Pasar Malam, 38*s di Kucing) + logo/Mochi di tengah
+      // 4. Center Hub putih + logo / maskot tema di tengah
       final hubRadius =
-          theme.mascot == PutarMascotKind.mochi ? 38.0 * s : 34.0;
+          theme.mascot != null ? 38.0 * s : 34.0;
       final hubFillPaint = Paint()
         ..color = theme.surface
         ..style = PaintingStyle.fill;
@@ -143,50 +145,325 @@ class WheelPainter extends CustomPainter {
       canvas.drawCircle(center, hubRadius, hubFillPaint);
       canvas.drawCircle(center, hubRadius, hubBorderPaint);
 
-      if (theme.mascot == PutarMascotKind.mochi) {
+      final hubMascotPainter = mascotPainterForTheme(
+        theme,
+        expression: mochiExpression,
+      );
+      if (hubMascotPainter != null) {
         if (paintHubMascot) {
           canvas.save();
-          final mochiSize = 52.0 * s;
+          final mascotSize = 52.0 * s;
           canvas.translate(
-            center.dx - mochiSize / 2,
-            center.dy - mochiSize / 2,
+            center.dx - mascotSize / 2,
+            center.dy - mascotSize / 2,
           );
-          final mochiPainter = MochiPainter.fromTheme(
-            theme,
-            expression: mochiExpression,
-          );
-          mochiPainter.paint(canvas, Size(mochiSize, mochiSize));
+          hubMascotPainter.paint(canvas, Size(mascotSize, mascotSize));
           canvas.restore();
         }
-      } else {
-        // Gambar logo Pasar Malam di dalam hub
+      } else if (paintHubMascot) {
+        // Gambar logo Putar Jajan dengan token warna tema di dalam hub
         canvas.save();
-        const logoSize = 38.0;
+        final logoSize =
+            theme.iconStyle == PutarIconStyle.pasarMalam ? 38.0 : 38.0 * s;
         canvas.translate(center.dx - logoSize / 2, center.dy - logoSize / 2);
-        final logoPainter = LogoPainter(
+        LogoPainter(
           wheelColor: theme.primary,
           sliceColor: theme.secondary,
           inkColor: theme.ink,
           hubColor: theme.surface,
           coinColor: theme.ink,
           strokeWidthRatio: 4.0,
-        );
-        logoPainter.paint(canvas, const Size(logoSize, logoSize));
+        ).paint(canvas, Size(logoSize, logoSize));
         canvas.restore();
       }
 
       // 5. Pointer atas (posisi 12 jam) dengan efek pantul / flick
       canvas.save();
-      final topAnchor = Offset(center.dx, center.dy - radius - 14.0 * s);
+      final topAnchorOffset = switch (theme.pointerStyle) {
+        PutarIconStyle.pantaiSantai || PutarIconStyle.arcadeRetro => 30.0 * s,
+        PutarIconStyle.warungSenja => 22.0 * s,
+        PutarIconStyle.batikSogan ||
+        PutarIconStyle.sawahTeduh ||
+        PutarIconStyle.langitCandi =>
+          24.0 * s,
+        PutarIconStyle.sakuraPink || PutarIconStyle.samuraiKumo => 28.0 * s,
+        PutarIconStyle.kucing || PutarIconStyle.pasarMalam => 14.0 * s,
+      };
+      final topAnchor = Offset(center.dx, center.dy - radius - topAnchorOffset);
       canvas.translate(topAnchor.dx, topAnchor.dy);
       canvas.rotate(pointerFlickAngleDegrees * math.pi / 180);
       canvas.translate(-topAnchor.dx, -topAnchor.dy);
-      if (theme.pointerStyle == PutarIconStyle.kucing) {
-        _drawPawPointer(canvas, center, radius, s);
-      } else {
-        _drawPointer(canvas, center, radius);
-      }
+      _drawThemedPointer(canvas, center, radius, s);
       canvas.restore();
+    }
+  }
+
+  void _drawWheelDecoration(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double s,
+  ) {
+    switch (theme.wheelDecor) {
+      case PutarWheelDecor.none:
+        return;
+      case PutarWheelDecor.ears:
+        _drawWheelEars(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.bulbs:
+        _drawWheelBulbs(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.lifebuoy:
+        _drawLifebuoy(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.arcadeFrame:
+        _drawArcadeFrame(canvas, center, s);
+        return;
+      case PutarWheelDecor.beadRing:
+        _drawBeadRing(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.wovenTray:
+        _drawWovenTray(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.stupaDomes:
+        _drawStupaDomes(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.sakuraRing:
+        _drawSakuraRing(canvas, center, radius, s);
+        return;
+      case PutarWheelDecor.taikoDrum:
+        _drawTaikoDrum(canvas, center, radius, s);
+        return;
+    }
+  }
+
+  void _drawBeadRing(Canvas canvas, Offset center, double radius, double s) {
+    final outerRadius = radius + 16.0 * s;
+    final rect = Rect.fromCircle(center: center, radius: outerRadius);
+    const segments = 30;
+    const sweep = (2 * math.pi) / segments;
+    final goldPaint = Paint()
+      ..color = const Color(0xFFD9A441)
+      ..style = PaintingStyle.fill;
+    final darkPaint = Paint()
+      ..color = theme.ink
+      ..style = PaintingStyle.fill;
+    for (int i = 0; i < segments; i++) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2 + i * sweep,
+        sweep + 0.002,
+        true,
+        i.isEven ? goldPaint : darkPaint,
+      );
+    }
+    canvas.drawCircle(
+      center,
+      outerRadius - 1.5 * s,
+      Paint()
+        ..color = theme.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0 * s,
+    );
+  }
+
+  void _drawWovenTray(Canvas canvas, Offset center, double radius, double s) {
+    final outerRadius = radius + 16.0 * s;
+    final rect = Rect.fromCircle(center: center, radius: outerRadius);
+    const segments = 20;
+    const sweep = (2 * math.pi) / segments;
+    final lightPaint = Paint()
+      ..color = const Color(0xFFE3B866)
+      ..style = PaintingStyle.fill;
+    final darkPaint = Paint()
+      ..color = const Color(0xFFC48E3E)
+      ..style = PaintingStyle.fill;
+    for (int i = 0; i < segments; i++) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2 + i * sweep,
+        sweep + 0.002,
+        true,
+        i.isEven ? lightPaint : darkPaint,
+      );
+    }
+    canvas.drawCircle(
+      center,
+      outerRadius - 2.0 * s,
+      Paint()
+        ..color = theme.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.0 * s,
+    );
+  }
+
+  void _drawStupaDomes(Canvas canvas, Offset center, double radius, double s) {
+    final outerRadius = radius + 16.0 * s;
+    // Lingkaran cahaya lembut (box-shadow 0 0 26px #F7D774)
+    canvas.drawCircle(
+      center,
+      outerRadius,
+      Paint()
+        ..color = theme.secondary
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 13.0 * s),
+    );
+    canvas.drawCircle(
+      center,
+      outerRadius,
+      Paint()..color = const Color(0xFFB9A2E3).withValues(alpha: 0.2),
+    );
+
+    const domeCount = 16;
+    final domeRadius = 159.0 * s;
+    const fillColor = Color(0xFFB9A2E3);
+    for (int i = 0; i < domeCount; i++) {
+      final angle = (2 * math.pi * i) / domeCount;
+      final dx = center.dx + domeRadius * math.cos(angle);
+      final dy = center.dy + domeRadius * math.sin(angle);
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.rotate(angle + math.pi / 2);
+      canvas.scale(s, s);
+
+      const left = -9.0;
+      const top = -5.5;
+      const right = 9.0;
+      const bottom = 5.5;
+      const rTopLeft = 7.9;
+      const rTopRight = 10.1;
+      final fillPath = Path()
+        ..moveTo(left, bottom)
+        ..lineTo(left, top + rTopLeft)
+        ..arcToPoint(
+          const Offset(left + rTopLeft, top),
+          radius: const Radius.circular(rTopLeft),
+        )
+        ..lineTo(right - rTopRight, top)
+        ..arcToPoint(
+          const Offset(right, top + rTopRight),
+          radius: const Radius.circular(rTopRight),
+        )
+        ..lineTo(right, bottom)
+        ..close();
+      canvas.drawPath(fillPath, Paint()..color = fillColor);
+      final strokePath = Path()
+        ..moveTo(left, bottom)
+        ..lineTo(left, top + rTopLeft)
+        ..arcToPoint(
+          const Offset(left + rTopLeft, top),
+          radius: const Radius.circular(rTopLeft),
+        )
+        ..lineTo(right - rTopRight, top)
+        ..arcToPoint(
+          const Offset(right, top + rTopRight),
+          radius: const Radius.circular(rTopRight),
+        )
+        ..lineTo(right, bottom);
+      canvas.drawPath(
+        strokePath,
+        Paint()
+          ..color = theme.ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.restore();
+    }
+  }
+
+  void _drawSakuraRing(Canvas canvas, Offset center, double radius, double s) {
+    final outerRadius = radius + 16.0 * s;
+    // Bayangan lembut pink
+    canvas.drawCircle(
+      center + Offset(0, 8.0 * s),
+      outerRadius,
+      Paint()
+        ..color = theme.primary.withValues(alpha: 0.35)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 9.0 * s),
+    );
+    canvas.drawCircle(
+      center,
+      outerRadius,
+      Paint()..color = theme.accentPink,
+    );
+    canvas.drawCircle(
+      center,
+      outerRadius - 1.5 * s,
+      Paint()
+        ..color = theme.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0 * s,
+    );
+
+    const flowerCount = 16;
+    final flowerRadius = 158.0 * s;
+    final flowerScale = 18.0 * s / 20.0;
+    const petalCenters = <Offset>[
+      Offset(10, 5),
+      Offset(14.8, 8.5),
+      Offset(12.9, 14),
+      Offset(7.1, 14),
+      Offset(5.2, 8.5),
+    ];
+    final strokePaint = Paint()
+      ..color = theme.ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2 * flowerScale
+      ..strokeJoin = StrokeJoin.round;
+    for (int i = 0; i < flowerCount; i++) {
+      final angle = (2 * math.pi * i) / flowerCount;
+      final dx = center.dx + flowerRadius * math.cos(angle);
+      final dy = center.dy + flowerRadius * math.sin(angle);
+      final petalPaint = Paint()
+        ..color = i.isEven ? const Color(0xFFFFF6EE) : theme.primary;
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.scale(flowerScale, flowerScale);
+      canvas.translate(-10, -10);
+      for (final pc in petalCenters) {
+        canvas.drawCircle(pc, 3.8, petalPaint);
+        canvas.drawCircle(pc, 3.8, strokePaint);
+      }
+      canvas.drawCircle(
+        const Offset(10, 10),
+        2.0,
+        Paint()..color = const Color(0xFFFFE08A),
+      );
+      canvas.drawCircle(const Offset(10, 10), 2.0, strokePaint);
+      canvas.restore();
+    }
+  }
+
+  void _drawTaikoDrum(Canvas canvas, Offset center, double radius, double s) {
+    final outerRadius = radius + 16.0 * s;
+    // Cincin luar merah (box-shadow 0 0 0 3px #E0243B)
+    canvas.drawCircle(
+      center,
+      outerRadius + 3.0 * s,
+      Paint()..color = theme.danger,
+    );
+    canvas.drawCircle(
+      center,
+      outerRadius,
+      Paint()..color = const Color(0xFF050607),
+    );
+    canvas.drawCircle(
+      center,
+      outerRadius - 1.5 * s,
+      Paint()
+        ..color = theme.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0 * s,
+    );
+
+    const studCount = 20;
+    final studOrbit = 158.0 * s;
+    final studPaint = Paint()..color = theme.ink;
+    for (int i = 0; i < studCount; i++) {
+      final angle = (2 * math.pi * i) / studCount;
+      final dx = center.dx + studOrbit * math.cos(angle);
+      final dy = center.dy + studOrbit * math.sin(angle);
+      canvas.drawCircle(Offset(dx, dy), 4.0 * s, studPaint);
     }
   }
 
@@ -208,7 +485,6 @@ class WheelPainter extends CustomPainter {
       mirrorHorizontal: true,
     );
 
-    // Kuping kiri
     final leftX = center.dx - radius + 14.0 * s;
     canvas.save();
     canvas.translate(leftX + earSize.width / 2, topY + earSize.height / 2);
@@ -217,7 +493,6 @@ class WheelPainter extends CustomPainter {
     earPainterLeft.paint(canvas, earSize);
     canvas.restore();
 
-    // Kuping kanan (cermin simetris)
     final rightX = center.dx + radius - 14.0 * s - earSize.width;
     canvas.save();
     canvas.translate(rightX + earSize.width / 2, topY + earSize.height / 2);
@@ -225,6 +500,250 @@ class WheelPainter extends CustomPainter {
     canvas.translate(-earSize.width / 2, -earSize.height / 2);
     earPainterRight.paint(canvas, earSize);
     canvas.restore();
+  }
+
+  void _drawWheelBulbs(Canvas canvas, Offset center, double radius, double s) {
+    const bulbCount = 20;
+    final orbitRadius = radius + 16.0 * s;
+    final bulbRadius = 6.0 * s;
+    final borderPaint = Paint()
+      ..color = theme.ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 * s;
+
+    for (int i = 0; i < bulbCount; i++) {
+      final angle = (2 * math.pi * i) / bulbCount;
+      final bx = center.dx + orbitRadius * math.cos(angle);
+      final by = center.dy + orbitRadius * math.sin(angle);
+      final bulbCenter = Offset(bx, by);
+      final isEven = i.isEven;
+      final phaseAlt = decorPhase >= 0.5;
+      final isLit = phaseAlt ? !isEven : isEven;
+
+      final glowPaint = Paint()
+        ..color = theme.accentOrange.withValues(alpha: isLit ? 0.55 : 0.28)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 5.0 * s);
+      canvas.drawCircle(bulbCenter, bulbRadius + 2.0 * s, glowPaint);
+
+      final fillPaint = Paint()
+        ..color = isEven ? theme.secondary : theme.accentOrange
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(bulbCenter, bulbRadius, fillPaint);
+      canvas.drawCircle(bulbCenter, bulbRadius, borderPaint);
+    }
+  }
+
+  void _drawLifebuoy(Canvas canvas, Offset center, double radius, double s) {
+    final outerRadius = radius + 18.0 * s;
+    const stripeCount = 16;
+    const stripeSweep = (2 * math.pi) / stripeCount;
+    final rect = Rect.fromCircle(center: center, radius: outerRadius);
+
+    // Mulai dari -90 deg (jam 12) dan bergantian Karang / Putih
+    for (int i = 0; i < stripeCount; i++) {
+      final start = -math.pi / 2 + i * stripeSweep;
+      final fill = Paint()
+        ..color = i.isEven ? theme.primary : theme.surface
+        ..style = PaintingStyle.fill;
+      canvas.drawArc(rect, start, stripeSweep + 0.004, true, fill);
+    }
+
+    canvas.drawCircle(
+      center,
+      outerRadius,
+      Paint()
+        ..color = theme.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.0 * s,
+    );
+  }
+
+  void _drawArcadeFrame(Canvas canvas, Offset center, double s) {
+    final frameSide = 332.0 * s;
+    final frameRect = Rect.fromCenter(
+      center: center,
+      width: frameSide,
+      height: frameSide,
+    );
+    canvas.drawRect(
+      frameRect,
+      Paint()
+        ..color = theme.ink
+        ..style = PaintingStyle.fill,
+    );
+
+    final boltSize = 8.0 * s;
+    final boltOffset = 6.0 * s;
+    final boltPaint = Paint()
+      ..color = theme.secondary
+      ..style = PaintingStyle.fill;
+
+    final bolts = <Rect>[
+      Rect.fromLTWH(
+        frameRect.left + boltOffset,
+        frameRect.top + boltOffset,
+        boltSize,
+        boltSize,
+      ),
+      Rect.fromLTWH(
+        frameRect.right - boltOffset - boltSize,
+        frameRect.top + boltOffset,
+        boltSize,
+        boltSize,
+      ),
+      Rect.fromLTWH(
+        frameRect.left + boltOffset,
+        frameRect.bottom - boltOffset - boltSize,
+        boltSize,
+        boltSize,
+      ),
+      Rect.fromLTWH(
+        frameRect.right - boltOffset - boltSize,
+        frameRect.bottom - boltOffset - boltSize,
+        boltSize,
+        boltSize,
+      ),
+    ];
+    for (final bolt in bolts) {
+      canvas.drawRect(bolt, boltPaint);
+    }
+  }
+
+  void _drawThemedPointer(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double s,
+  ) {
+    switch (theme.pointerStyle) {
+      case PutarIconStyle.kucing:
+        _drawPawPointer(canvas, center, radius, s);
+        return;
+
+      case PutarIconStyle.warungSenja:
+        final size = Size(42.0 * s, 50.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 22.0 * s,
+        );
+        ChiliPointerPainter(
+          bodyColor: theme.primary,
+          stemColor: theme.success,
+          strokeColor: theme.ink,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.pantaiSantai:
+        final size = Size(48.0 * s, 48.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 30.0 * s,
+        );
+        StarfishPointerPainter(
+          fillColor: theme.secondary,
+          strokeColor: theme.ink,
+          pointDown: true,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.arcadeRetro:
+        final size = Size(51.0 * s, 38.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 30.0 * s,
+        );
+        PixelArrowPointerPainter(
+          fillColor: theme.primary,
+          inkColor: theme.ink,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.batikSogan:
+        final size = Size(40.0 * s, 54.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 24.0 * s,
+        );
+        CantingPointerPainter(
+          inkColor: theme.ink,
+          waxColor: theme.accentPink,
+          potColor: theme.accentOrange,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.sawahTeduh:
+        final size = Size(40.0 * s, 52.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 24.0 * s,
+        );
+        PadiPointerPainter(
+          grainColor: theme.secondary,
+          strokeColor: theme.ink,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.langitCandi:
+        final size = Size(40.0 * s, 52.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 24.0 * s,
+        );
+        FlamePointerPainter(
+          outerColor: theme.secondary,
+          innerColor: theme.accentOrange,
+          strokeColor: theme.ink,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.sakuraPink:
+        final size = Size(42.0 * s, 52.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 28.0 * s,
+        );
+        PetalPointerPainter(
+          petalColor: theme.primary,
+          strokeColor: theme.ink,
+          highlightColor: theme.surface,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.samuraiKumo:
+        final size = Size(36.0 * s, 66.0 * s);
+        canvas.save();
+        canvas.translate(
+          center.dx - size.width / 2,
+          center.dy - radius - 28.0 * s,
+        );
+        KatanaPointerPainter(
+          inkColor: theme.onLight ?? theme.mascotNose,
+          gripColor: theme.danger,
+          guardColor: theme.secondary,
+          bladeColor: theme.ink,
+          ridgeColor: theme.accentBlue,
+        ).paint(canvas, size);
+        canvas.restore();
+        return;
+
+      case PutarIconStyle.pasarMalam:
+        _drawPointer(canvas, center, radius);
+        return;
+    }
   }
 
   void _drawPawPointer(Canvas canvas, Offset center, double radius, double s) {
@@ -277,7 +796,8 @@ class WheelPainter extends CustomPainter {
         oldDelegate.slots != slots ||
         oldDelegate.theme != theme ||
         oldDelegate.paintHubMascot != paintHubMascot ||
-        oldDelegate.mochiExpression != mochiExpression;
+        oldDelegate.mochiExpression != mochiExpression ||
+        oldDelegate.decorPhase != decorPhase;
   }
 
   /// Helper untuk membangun cache TextPainter label nominal sesuai tema aktif
@@ -292,7 +812,7 @@ class WheelPainter extends CustomPainter {
           text: TextSpan(
             text: RupiahFormatter.formatCompact(amount),
             style: theme.wheelLabel.copyWith(
-              color: theme.ink,
+              color: theme.effectiveWheelLabelColor,
               fontWeight: theme.weightExtraBold,
               fontSize: 17,
             ),

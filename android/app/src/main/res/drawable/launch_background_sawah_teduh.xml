@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_sawah_teduh_background" />
+    <item
+        android:gravity="center"
+        android:drawable="@drawable/ic_launcher_sawah_teduh_foreground" />
+</layer-list>

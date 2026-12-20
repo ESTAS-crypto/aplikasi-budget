@@ -631,6 +631,8 @@ class GroupService {
   String _keyLocalEvents(String gid) => 'local_events_$gid';
   String _keyLocalSessions(String gid) => 'local_sessions_$gid';
   String _keyStoredGroupSlots(String gid) => 'group_wheel_slots_$gid';
+  String _keyStoredBudgetSettings(String gid) => 'group_budget_settings_$gid';
+  String _keyPendingActiveSession(String gid) => 'group_pending_active_sid_$gid';
   String _keyLastEndedSessionId(String gid) => 'group_last_ended_sid_$gid';
   String _keyLastEndedAt(String gid) => 'group_last_ended_at_$gid';
   String _keyShownResultSessionIds(String gid) => 'group_shown_result_sids_$gid';
@@ -738,6 +740,7 @@ class GroupService {
 
   Future<void> _markSessionEnded(String gid, String endedSessionId, DateTime endedAt) async {
     try {
+      await prefs.remove(_keyPendingActiveSession(gid));
       if (endedSessionId.isNotEmpty) {
         await prefs.setString(_keyLastEndedSessionId(gid), endedSessionId);
       }
@@ -745,39 +748,139 @@ class GroupService {
     } catch (_) {}
   }
 
-  /// Mengecek apakah suatu sesi grup sudah diakhiri secara lokal/remote
+  /// Menghasilkan waktu sekarang yang selalu monotonik maju melampaui
+  /// batas akhir sesi sebelumnya maupun timestamp sesi/event lokal agar clock skew
+  /// antar perangkat tidak pernah membuat sesi baru tertimbun oleh `end_session` lama.
+  DateTime getMonotonicGroupNow(
+    String gid, [
+    GroupSessionModel? existingSession,
+  ]) {
+    var maxMs = DateTime.now().millisecondsSinceEpoch;
+    final lastEndedAtMs = prefs.getInt(_keyLastEndedAt(gid));
+    if (lastEndedAtMs != null && lastEndedAtMs >= maxMs) {
+      maxMs = lastEndedAtMs + 10;
+    }
+    if (existingSession != null &&
+        existingSession.startedAt.millisecondsSinceEpoch >= maxMs) {
+      maxMs = existingSession.startedAt.millisecondsSinceEpoch + 10;
+    }
+    final localSess = _getLocalGroup(gid)?.activeSession;
+    if (localSess != null &&
+        localSess.startedAt.millisecondsSinceEpoch >= maxMs) {
+      maxMs = localSess.startedAt.millisecondsSinceEpoch + 10;
+    }
+    for (final evt in _getLocalEvents(gid)) {
+      if (evt.type == GroupEventType.sessionEnd ||
+          evt.payload['action'] == 'end_session') {
+        final evtMs = evt.createdAt.millisecondsSinceEpoch;
+        if (evtMs >= maxMs) {
+          maxMs = evtMs + 10;
+        }
+      }
+    }
+    return DateTime.fromMillisecondsSinceEpoch(maxMs);
+  }
+
+  /// Mengecek apakah pengguna saat ini diakui sebagai anggota aktif (berdasarkan UID atau nama).
+  bool isCurrentUserMember(
+    GroupModel? group,
+    List<GroupMemberModel> members,
+  ) {
+    if (group != null && authService.isCurrentUser(group.ownerUid)) {
+      return true;
+    }
+    if (members.any((m) => m.role == 'owner' && authService.isCurrentUser(m.uid))) {
+      return true;
+    }
+    final myName = authService.displayName?.toLowerCase().trim();
+    return members.any((m) =>
+        authService.isCurrentUser(m.uid) ||
+        (myName != null &&
+            myName.isNotEmpty &&
+            m.name.toLowerCase().trim() == myName));
+  }
+
+  /// Mengecek apakah suatu sesi grup sudah diakhiri secara lokal/remote.
+  /// Aman terhadap clock skew antar perangkat selama sessionId berbeda sudah memiliki
+  /// event start/spin/game_result yang sah.
   bool isSessionEnded(String gid, GroupSessionModel? session) {
     if (session == null || session.sessionId.isEmpty) return true;
+    if (session.isEnded) return true;
     final lastEndedSid = prefs.getString(_keyLastEndedSessionId(gid));
-    if (lastEndedSid != null && lastEndedSid.isNotEmpty && session.sessionId == lastEndedSid) {
+    if (lastEndedSid != null &&
+        lastEndedSid.isNotEmpty &&
+        session.sessionId == lastEndedSid) {
       return true;
     }
     final lastEndedAtMs = prefs.getInt(_keyLastEndedAt(gid));
-    if (lastEndedAtMs != null && session.startedAt.millisecondsSinceEpoch <= lastEndedAtMs) {
+    if (lastEndedAtMs != null &&
+        session.startedAt.millisecondsSinceEpoch <= lastEndedAtMs) {
       return true;
     }
+
     final evts = _getLocalEvents(gid);
+    DateTime? latestStartForSession;
+    DateTime? latestUnscopedEndAt;
+    DateTime? newestExplicitOtherEndAt;
+
     for (final evt in evts) {
-      if (evt.payload['action'] == 'end_session') {
-        final endedSid = evt.payload['endedSessionId']?.toString();
+      final isEndEvt = evt.type == GroupEventType.sessionEnd ||
+          evt.payload['action'] == 'end_session';
+      if (isEndEvt) {
+        final endedSid =
+            (evt.payload['endedSessionId'] ?? evt.payload['sessionId'])
+                    ?.toString()
+                    .trim() ??
+                '';
         if (endedSid == session.sessionId) return true;
-        if (!session.startedAt.isAfter(evt.createdAt)) return true;
-        break;
+        if (endedSid.isEmpty) {
+          if (latestUnscopedEndAt == null ||
+              evt.createdAt.isAfter(latestUnscopedEndAt)) {
+            latestUnscopedEndAt = evt.createdAt;
+          }
+        } else {
+          if (newestExplicitOtherEndAt == null ||
+              evt.createdAt.isAfter(newestExplicitOtherEndAt)) {
+            newestExplicitOtherEndAt = evt.createdAt;
+          }
+        }
+        continue;
       }
-      if (evt.payload['sessionId'] == session.sessionId &&
-          (evt.type == GroupEventType.gameResult ||
+
+      if (evt.sessionId == session.sessionId &&
+          ((evt.type == GroupEventType.gameResult &&
+                  evt.payload['valid'] != false) ||
               evt.type == GroupEventType.spin ||
               evt.type == GroupEventType.sessionStart)) {
-        return false;
+        if (latestStartForSession == null ||
+            evt.createdAt.isAfter(latestStartForSession)) {
+          latestStartForSession = evt.createdAt;
+        }
       }
+    }
+
+    if (latestUnscopedEndAt != null) {
+      final refTime = latestStartForSession ?? session.startedAt;
+      if (!refTime.isAfter(latestUnscopedEndAt)) return true;
+    }
+
+    // Jika event start/hasil permainan yang valid untuk sessionId ini sudah tercatat dan
+    // tidak ada end_session untuk sessionId ini, pertahankan sesi walau jam perangkat bergeser.
+    if (latestStartForSession != null) {
+      return false;
+    }
+
+    if (newestExplicitOtherEndAt != null &&
+        !session.startedAt.isAfter(newestExplicitOtherEndAt)) {
+      return true;
     }
     return false;
   }
 
   /// Menyelesaikan konflik antara sesi remote dan lokal secara deterministik:
   /// - Mengabaikan sesi yang sudah berstatus diakhiri (`end_session`).
-  /// - Memilih sesi dengan waktu mulai (`startedAt`) paling baru agar putaran roda baru
-  ///   tidak pernah tertimpa oleh sesi lama dari polling database.
+  /// - Memilih sesi dengan budget > 0 atas placeholder coin turn (`budget == 0`),
+  ///   lalu memilih sesi dengan waktu mulai (`startedAt`) paling baru.
   GroupSessionModel? resolveEffectiveSession(
     String gid,
     GroupSessionModel? remoteSession,
@@ -788,30 +891,339 @@ class GroupService {
     if (validRemote == null && validLocal == null) return null;
     if (validRemote == null) return validLocal;
     if (validLocal == null) return validRemote;
-    if (validRemote.sessionId == validLocal.sessionId) return validRemote;
-    return validLocal.startedAt.isAfter(validRemote.startedAt) ? validLocal : validRemote;
+    if (validRemote.sessionId == validLocal.sessionId) {
+      return validLocal.startedAt.isAfter(validRemote.startedAt)
+          ? validLocal
+          : validRemote;
+    }
+    if (validRemote.budget > 0 && validLocal.budget <= 0) return validRemote;
+    if (validLocal.budget > 0 && validRemote.budget <= 0) return validLocal;
+    return validLocal.startedAt.isAfter(validRemote.startedAt)
+        ? validLocal
+        : validRemote;
+  }
+
+  /// Memulihkan sesi aktif terbaru dari log event lokal tanpa salah berhenti akibat
+  /// timestamp `end_session` sesi lama yang lebih maju (clock skew).
+  GroupSessionModel? recoverActiveSessionFromEvents(String gid) {
+    final evts = _getLocalEvents(gid);
+    final endedSids = <String>{};
+    final lastEndedSid = prefs.getString(_keyLastEndedSessionId(gid));
+    if (lastEndedSid != null && lastEndedSid.isNotEmpty) {
+      endedSids.add(lastEndedSid);
+    }
+
+    DateTime? latestUnscopedEndAt;
+    for (final evt in evts) {
+      if (evt.type == GroupEventType.sessionEnd ||
+          evt.payload['action'] == 'end_session') {
+        final endedSid =
+            (evt.payload['endedSessionId'] ?? evt.payload['sessionId'])
+                    ?.toString()
+                    .trim() ??
+                '';
+        if (endedSid.isNotEmpty) {
+          endedSids.add(endedSid);
+        } else if (latestUnscopedEndAt == null ||
+            evt.createdAt.isAfter(latestUnscopedEndAt)) {
+          latestUnscopedEndAt = evt.createdAt;
+        }
+      }
+    }
+
+    final group = _getLocalGroup(gid);
+    final lockDefault = (group?.lockPolicy ?? 'lock') == 'lock';
+
+    for (final evt in evts) {
+      final isEndEvt = evt.type == GroupEventType.sessionEnd ||
+          evt.payload['action'] == 'end_session';
+      if (isEndEvt) {
+        final endedSid =
+            (evt.payload['endedSessionId'] ?? evt.payload['sessionId'])
+                    ?.toString()
+                    .trim() ??
+                '';
+        if (endedSid.isEmpty) break;
+        continue;
+      }
+
+      if (latestUnscopedEndAt != null && !evt.createdAt.isAfter(latestUnscopedEndAt)) {
+        break;
+      }
+
+      final isStartEvent =
+          ((evt.type == GroupEventType.gameResult || evt.type == GroupEventType.spin) &&
+                  evt.payload['valid'] != false &&
+                  (evt.payload['amount'] != null || evt.payload['budget'] != null)) ||
+              (evt.type == GroupEventType.sessionStart &&
+                  evt.payload['budget'] != null);
+      if (!isStartEvent) continue;
+
+      final amt = ((evt.payload['amount'] ?? evt.payload['budget']) as num).toInt();
+      if (amt <= 0) continue;
+
+      final sessId = evt.sessionId.isNotEmpty
+          ? evt.sessionId
+          : 'sess_${evt.createdAt.millisecondsSinceEpoch}';
+      if (endedSids.contains(sessId)) continue;
+
+      final candidate = GroupSessionModel(
+        sessionId: sessId,
+        gid: gid,
+        budget: amt,
+        game: evt.type == GroupEventType.sessionStart
+            ? (evt.payload['type']?.toString() ?? 'fixed')
+            : (evt.payload['game']?.toString() ?? 'wheel'),
+        startedByUid: evt.actorUid,
+        startedByName: evt.actorName,
+        startedAt: evt.createdAt,
+        budgetByUid: evt.actorUid,
+        budgetByName: evt.actorName,
+        detail: evt.payload['detail'],
+        status: 'running',
+        locked: lockDefault,
+      );
+      if (!isSessionEnded(gid, candidate)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   int? _recoverSessionBudgetFromEvents(String gid, String sessionId) {
     final evts = _getLocalEvents(gid);
     for (final evt in evts) {
-      if (evt.payload['action'] == 'end_session') break;
-      if (sessionId.isNotEmpty && evt.payload['sessionId']?.toString() == sessionId) {
+      if (evt.payload['action'] == 'end_session') {
+        final endedSid = (evt.payload['endedSessionId'] ?? evt.payload['sessionId'])?.toString() ?? '';
+        if (endedSid == sessionId || endedSid.isEmpty) break;
+        continue;
+      }
+      if (sessionId.isNotEmpty && evt.sessionId == sessionId) {
         final b = evt.payload['amount'] ?? evt.payload['budget'];
         if (b is num && b.toInt() > 0) return b.toInt();
       }
     }
-    for (final evt in evts) {
-      if (evt.payload['action'] == 'end_session') break;
-      if ((evt.type == GroupEventType.gameResult ||
-              evt.type == GroupEventType.spin ||
-              evt.type == GroupEventType.sessionStart) &&
-          evt.payload['valid'] != false) {
-        final b = evt.payload['amount'] ?? evt.payload['budget'];
-        if (b is num && b.toInt() > 0) return b.toInt();
+    return recoverActiveSessionFromEvents(gid)?.budget;
+  }
+
+  Future<void> _saveStoredBudgetSettings(
+    String gid, {
+    required String budgetMode,
+    required int fixedBudget,
+    required String spinPolicy,
+    Duration propagationWindow = const Duration(seconds: 20),
+  }) async {
+    try {
+      final untilMs = DateTime.now().add(propagationWindow).millisecondsSinceEpoch;
+      await prefs.setString(
+        _keyStoredBudgetSettings(gid),
+        jsonEncode({
+          'budgetMode': budgetMode,
+          'fixedBudget': fixedBudget,
+          'spinPolicy': spinPolicy,
+          'untilMs': untilMs,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Map<String, dynamic>? _getActiveStoredBudgetSettings(String gid) {
+    final str = prefs.getString(_keyStoredBudgetSettings(gid));
+    if (str == null) return null;
+    try {
+      final map = Map<String, dynamic>.from(jsonDecode(str) as Map);
+      final untilMs = (map['untilMs'] as num?)?.toInt() ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch <= untilMs) {
+        return map;
       }
-    }
+    } catch (_) {}
     return null;
+  }
+
+  dynamic _encodeJsonSafe(dynamic value) {
+    try {
+      return jsonDecode(jsonEncode(value));
+    } catch (_) {
+      return value;
+    }
+  }
+
+  Future<bool> _updateRemoteGroupColumns(
+    String gid,
+    Map<String, dynamic> values,
+  ) async {
+    if (supabase == null || values.isEmpty) return false;
+    final safeValues = Map<String, dynamic>.from(_encodeJsonSafe(values) as Map);
+    try {
+      await supabase!
+          .from('groups')
+          .update(safeValues)
+          .eq('id', gid)
+          .timeout(const Duration(seconds: 8));
+      return true;
+    } catch (e) {
+      debugPrint('[GroupService] Supabase groups update error: $e');
+      if (safeValues.length <= 1) return false;
+      bool anySucceeded = false;
+      for (final entry in safeValues.entries) {
+        try {
+          await supabase!
+              .from('groups')
+              .update({entry.key: entry.value})
+              .eq('id', gid)
+              .timeout(const Duration(seconds: 6));
+          anySucceeded = true;
+        } catch (colErr) {
+          debugPrint('[GroupService] Supabase column ${entry.key} update skipped: $colErr');
+        }
+      }
+      return anySucceeded;
+    }
+  }
+
+  Future<bool> _upsertRemoteEvent(Map<String, dynamic> eventMap) async {
+    if (supabase == null) return false;
+    final safeMap = Map<String, dynamic>.from(_encodeJsonSafe(eventMap) as Map);
+    try {
+      await supabase!
+          .from('group_events')
+          .upsert(safeMap)
+          .timeout(const Duration(seconds: 8));
+      return true;
+    } catch (e) {
+      if (safeMap.containsKey('session_id')) {
+        try {
+          final fallbackMap = Map<String, dynamic>.from(safeMap)
+            ..remove('session_id');
+          await supabase!
+              .from('group_events')
+              .upsert(fallbackMap)
+              .timeout(const Duration(seconds: 8));
+          return true;
+        } catch (e2) {
+          debugPrint('[GroupService] group_events fallback upsert error: $e2');
+          return false;
+        }
+      }
+      debugPrint('[GroupService] group_events upsert error: $e');
+      return false;
+    }
+  }
+
+  Future<void> _upsertRemoteSession(
+    String gid,
+    GroupSessionModel session, {
+    DateTime? endedAtOverride,
+    String? endedByUidOverride,
+    String? endedByNameOverride,
+  }) async {
+    if (supabase == null) return;
+    try {
+      await supabase!.from('group_sessions').upsert({
+        'id': session.sessionId,
+        'gid': gid,
+        'started_at': session.startedAt.toUtc().toIso8601String(),
+        'started_by_uid': session.startedByUid,
+        'started_by_name': session.startedByName,
+        if (endedAtOverride != null || session.endedAt != null)
+          'ended_at': (endedAtOverride ?? session.endedAt)!.toUtc().toIso8601String(),
+        if (endedByUidOverride != null || session.endedByUid != null)
+          'ended_by_uid': endedByUidOverride ?? session.endedByUid,
+        if (endedByNameOverride != null || session.endedByName != null)
+          'ended_by_name': endedByNameOverride ?? session.endedByName,
+        'budget': session.budget,
+        'game': session.game,
+        'budget_by_uid': session.budgetByUid,
+        'budget_by_name': session.budgetByName,
+        'detail': _encodeJsonSafe(session.detail),
+        'status': session.status,
+        'total_spent': session.totalSpent,
+      }).timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('[GroupService] group_sessions upsert error: $e');
+    }
+  }
+
+  Future<void> _syncPendingActiveSessionIfNeeded(
+    String gid,
+    GroupModel? remoteGroup,
+    GroupModel? currentLocal,
+  ) async {
+    if (supabase == null) return;
+    final pendingSid = prefs.getString(_keyPendingActiveSession(gid));
+    if (pendingSid == null || pendingSid.isEmpty) return;
+
+    final localSession = currentLocal?.activeSession;
+    if (localSession == null ||
+        localSession.sessionId != pendingSid ||
+        isSessionEnded(gid, localSession)) {
+      await prefs.remove(_keyPendingActiveSession(gid));
+      return;
+    }
+
+    if (remoteGroup?.activeSession?.sessionId == pendingSid) {
+      await prefs.remove(_keyPendingActiveSession(gid));
+      return;
+    }
+
+    final ok = await _updateRemoteGroupColumns(gid, {
+      'active_session': localSession.toMap(),
+    });
+    if (ok) {
+      await prefs.remove(_keyPendingActiveSession(gid));
+    }
+    await _upsertRemoteSession(gid, localSession);
+  }
+
+  Future<GroupModel> _mergeAndSaveRemoteGroup(
+    String gid,
+    GroupModel remoteGroup,
+  ) async {
+    final currentLocal = _getLocalGroup(gid);
+    await _syncPendingActiveSessionIfNeeded(gid, remoteGroup, currentLocal);
+
+    final slots = remoteGroup.wheelSlots ??
+        currentLocal?.wheelSlots ??
+        _getStoredGroupSlots(gid);
+    final effSession = resolveEffectiveSession(
+      gid,
+      remoteGroup.activeSession,
+      currentLocal?.activeSession,
+    );
+
+    final pendingSettings = _getActiveStoredBudgetSettings(gid);
+    String budgetMode = remoteGroup.budgetMode;
+    int fixedBudget = remoteGroup.fixedBudget;
+    String spinPolicy = remoteGroup.playPolicy;
+
+    if (pendingSettings != null) {
+      final pMode = pendingSettings['budgetMode']?.toString();
+      final pFixed = (pendingSettings['fixedBudget'] as num?)?.toInt();
+      final pPolicy = pendingSettings['spinPolicy']?.toString();
+      final remoteMatchesAll =
+          (pMode == null || remoteGroup.budgetMode == pMode) &&
+              (pFixed == null || remoteGroup.fixedBudget == pFixed) &&
+              (pPolicy == null || remoteGroup.playPolicy == pPolicy);
+      if (remoteMatchesAll) {
+        await prefs.remove(_keyStoredBudgetSettings(gid));
+      } else {
+        if (pMode != null) budgetMode = pMode;
+        if (pFixed != null) fixedBudget = pFixed;
+        if (pPolicy != null) spinPolicy = pPolicy;
+      }
+    }
+
+    final merged = remoteGroup.copyWith(
+      wheelSlots: slots,
+      budgetMode: budgetMode,
+      fixedBudget: fixedBudget,
+      spinPolicy: spinPolicy,
+      activeSession: effSession,
+      clearActiveSession: effSession == null,
+    );
+    await _saveLocalGroup(merged);
+    _notifyGroupChanged(gid, merged);
+    return merged;
   }
 
   Future<void> _saveStoredGroupSlots(String gid, List<int> slots) async {
@@ -1196,15 +1608,30 @@ class GroupService {
     // 2. Sinkronkan ke Supabase jika tersedia
     if (supabase != null) {
       try {
-        await supabase!.from('groups').insert({
-          'id': gid,
-          'name': cleanName,
-          'owner_uid': uid,
-          'code': code,
-          'created_at': now.toUtc().toIso8601String(),
-          'member_count': 1,
-          'active_session': null,
-        });
+        try {
+          await supabase!.from('groups').insert({
+            'id': gid,
+            'name': cleanName,
+            'owner_uid': uid,
+            'code': code,
+            'created_at': now.toUtc().toIso8601String(),
+            'member_count': 1,
+            'active_session': null,
+            'budget_mode': localGroup.budgetMode,
+            'fixed_budget': localGroup.fixedBudget,
+            'spin_policy': localGroup.playPolicy,
+          });
+        } catch (_) {
+          await supabase!.from('groups').insert({
+            'id': gid,
+            'name': cleanName,
+            'owner_uid': uid,
+            'code': code,
+            'created_at': now.toUtc().toIso8601String(),
+            'member_count': 1,
+            'active_session': null,
+          });
+        }
 
         await supabase!.from('group_members').insert({
           'gid': gid,
@@ -1662,16 +2089,7 @@ class GroupService {
         await for (final doc in firestore!.collection('groups').doc(gid).snapshots()) {
           if (doc.exists && doc.data() != null) {
             final group = GroupModel.fromMap(doc.id, doc.data()!);
-            final currentLocal = _getLocalGroup(gid);
-            final slots = group.wheelSlots ?? currentLocal?.wheelSlots ?? _getStoredGroupSlots(gid);
-            final effSession = resolveEffectiveSession(gid, group.activeSession, currentLocal?.activeSession);
-            final merged = group.copyWith(
-              wheelSlots: slots,
-              activeSession: effSession,
-              clearActiveSession: effSession == null,
-            );
-            await _saveLocalGroup(merged);
-            _notifyGroupChanged(gid, merged);
+            final merged = await _mergeAndSaveRemoteGroup(gid, group);
             yield merged;
           }
         }
@@ -1685,6 +2103,18 @@ class GroupService {
     final controller = StreamController<GroupModel?>.broadcast();
     _groupControllers.putIfAbsent(gid, () => []).add(controller);
 
+    final afterYield = _getLocalGroup(gid);
+    if (afterYield != null &&
+        (local == null ||
+            afterYield.activeSession?.sessionId != local.activeSession?.sessionId ||
+            afterYield.playPolicy != local.playPolicy ||
+            afterYield.budgetMode != local.budgetMode ||
+            afterYield.fixedBudget != local.fixedBudget)) {
+      scheduleMicrotask(() {
+        if (!controller.isClosed) controller.add(afterYield);
+      });
+    }
+
     Timer? timer;
     StreamSubscription? sub;
 
@@ -1697,17 +2127,7 @@ class GroupService {
         try {
           final row = await supabase!.from('groups').select('*').eq('id', gid).maybeSingle();
           if (row != null) {
-            final group = GroupModel.fromMap(gid, row);
-            final currentLocal = _getLocalGroup(gid);
-            final slots = group.wheelSlots ?? currentLocal?.wheelSlots ?? _getStoredGroupSlots(gid);
-            final effSession = resolveEffectiveSession(gid, group.activeSession, currentLocal?.activeSession);
-            local = group.copyWith(
-              wheelSlots: slots,
-              activeSession: effSession,
-              clearActiveSession: effSession == null,
-            );
-            await _saveLocalGroup(local!);
-            _notifyGroupChanged(gid, local);
+            local = await _mergeAndSaveRemoteGroup(gid, GroupModel.fromMap(gid, row));
           }
         } catch (_) {}
       }());
@@ -1716,17 +2136,7 @@ class GroupService {
         try {
           final row = await supabase!.from('groups').select('*').eq('id', gid).maybeSingle();
           if (row != null) {
-            final group = GroupModel.fromMap(gid, row);
-            final currentLocal = _getLocalGroup(gid);
-            final slots = group.wheelSlots ?? currentLocal?.wheelSlots ?? _getStoredGroupSlots(gid);
-            final effSession = resolveEffectiveSession(gid, group.activeSession, currentLocal?.activeSession);
-            final merged = group.copyWith(
-              wheelSlots: slots,
-              activeSession: effSession,
-              clearActiveSession: effSession == null,
-            );
-            await _saveLocalGroup(merged);
-            _notifyGroupChanged(gid, merged);
+            await _mergeAndSaveRemoteGroup(gid, GroupModel.fromMap(gid, row));
           }
         } catch (_) {}
       });
@@ -1738,17 +2148,7 @@ class GroupService {
             .eq('id', gid)
             .listen((rows) {
               if (rows.isNotEmpty) {
-                final group = GroupModel.fromMap(gid, rows.first);
-                final currentLocal = _getLocalGroup(gid);
-                final slots = group.wheelSlots ?? currentLocal?.wheelSlots ?? _getStoredGroupSlots(gid);
-                final effSession = resolveEffectiveSession(gid, group.activeSession, currentLocal?.activeSession);
-                final merged = group.copyWith(
-                  wheelSlots: slots,
-                  activeSession: effSession,
-                  clearActiveSession: effSession == null,
-                );
-                _saveLocalGroup(merged);
-                _notifyGroupChanged(gid, merged);
+                unawaited(_mergeAndSaveRemoteGroup(gid, GroupModel.fromMap(gid, rows.first)));
               }
             }, onError: (_) {});
       } catch (_) {}
@@ -2021,6 +2421,13 @@ class GroupService {
     }
 
     final now = DateTime.now();
+    await _saveStoredBudgetSettings(
+      gid,
+      budgetMode: budgetMode,
+      fixedBudget: fixedBudget,
+      spinPolicy: spinPolicy,
+    );
+
     final uid = authService.currentUid ?? '';
     final actorName = authService.displayName ?? 'Pemilik Grup';
 
@@ -2029,24 +2436,28 @@ class GroupService {
         ? '$actorName mengubah budget grup: Angka Tetap ${RupiahFormatter.format(fixedBudget)}'
         : '$actorName mengubah mode budget: Dari Permainan (Roda)';
 
+    final eventPayload = <String, dynamic>{
+      'action': 'update_budget_settings',
+      'budgetMode': budgetMode,
+      'fixedBudget': fixedBudget,
+      'spinPolicy': spinPolicy,
+      'playPolicy': spinPolicy,
+      'wheelSlots': ?wheelSlots,
+    };
+
     final localEvt = GroupEventModel(
       eventId: evtId,
       type: GroupEventType.budgetChanged,
       actorUid: uid,
       actorName: actorName,
       summary: summaryText,
-      payload: {
-        'action': 'update_budget_settings',
-        'budgetMode': budgetMode,
-        'fixedBudget': fixedBudget,
-        'spinPolicy': spinPolicy,
-        'wheelSlots': ?wheelSlots,
-      },
+      payload: eventPayload,
       createdAt: now,
     );
-    final evts = _getLocalEvents(gid)..insert(0, localEvt);
-    await _saveLocalEvents(gid, evts);
-    _notifyEventsChanged(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, localEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     if (supabase != null) {
       final eventMap = {
@@ -2056,13 +2467,7 @@ class GroupService {
         'actor_name': actorName,
         'type': GroupEventType.budgetChanged.value,
         'summary': summaryText,
-        'payload': {
-          'action': 'update_budget_settings',
-          'budgetMode': budgetMode,
-          'fixedBudget': fixedBudget,
-          'spinPolicy': spinPolicy,
-          'wheelSlots': ?wheelSlots,
-        },
+        'payload': eventPayload,
         'created_at': now.toUtc().toIso8601String(),
       };
 
@@ -2070,29 +2475,16 @@ class GroupService {
       _broadcastGroupEvent(gid, eventMap);
 
       // 2. Simpan ke group_events
-      try {
-        await supabase!.from('group_events').insert(eventMap);
-      } catch (e) {
-        debugPrint('[GroupService] insert group_events error: $e');
-      }
+      await _upsertRemoteEvent(eventMap);
 
-      // 3. Update tabel groups
-      try {
-        final updateMap = <String, dynamic>{
-          'budget_mode': budgetMode,
-          'fixed_budget': fixedBudget,
-          'spin_policy': spinPolicy,
-          'wheel_slots': ?wheelSlots,
-        };
-        await supabase!.from('groups').update(updateMap).eq('id', gid);
-      } catch (e) {
-        debugPrint('[GroupService] Supabase updateGroupBudgetSettings columns error: $e');
-        if (wheelSlots != null) {
-          try {
-            await supabase!.from('groups').update({'wheel_slots': wheelSlots}).eq('id', gid);
-          } catch (_) {}
-        }
-      }
+      // 3. Update tabel groups (dengan fallback per-kolom agar spin_policy tidak pernah gagal)
+      final updateMap = <String, dynamic>{
+        'budget_mode': budgetMode,
+        'fixed_budget': fixedBudget,
+        'spin_policy': spinPolicy,
+        'wheel_slots': ?wheelSlots,
+      };
+      await _updateRemoteGroupColumns(gid, updateMap);
       return;
     }
 
@@ -2135,7 +2527,8 @@ class GroupService {
     required String gid,
     required int fixedBudget,
   }) async {
-    final now = DateTime.now();
+    final existingLocal = _getLocalGroup(gid);
+    final now = getMonotonicGroupNow(gid, existingLocal?.activeSession);
     final uid = authService.currentUid ?? '';
     final actorName = authService.displayName ?? 'Anggota';
     final sessionId = 'sess_${now.millisecondsSinceEpoch}_${Random().nextInt(999)}';
@@ -2153,13 +2546,14 @@ class GroupService {
       budgetByUid: uid,
       budgetByName: actorName,
       status: 'running',
+      locked: (existingLocal?.lockPolicy ?? 'lock') == 'lock',
     );
 
-    await upsertLocalSession(gid, session);
+    final enriched = await upsertLocalSession(gid, session);
 
     final local = _getLocalGroup(gid);
     if (local != null) {
-      final updated = local.copyWith(activeSession: session);
+      final updated = local.copyWith(activeSession: enriched);
       await _saveLocalGroup(updated);
       _notifyGroupChanged(gid, updated);
     }
@@ -2182,9 +2576,10 @@ class GroupService {
       },
       createdAt: now,
     );
-    final evts = _getLocalEvents(gid)..insert(0, localEvt);
-    await _saveLocalEvents(gid, evts);
-    _notifyEventsChanged(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, localEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     final eventMap = {
       'id': evtId,
@@ -2208,15 +2603,21 @@ class GroupService {
 
     if (supabase != null) {
       try {
-        await Future.wait([
-          supabase!.from('groups').update({
-            'active_session': session.toMap(),
-          }).eq('id', gid),
-          supabase!.from('group_events').insert(eventMap),
-        ]);
-      } catch (e) {
-        debugPrint('[GroupService] Supabase startFixedSession error: $e');
-      }
+        await prefs.setString(_keyPendingActiveSession(gid), enriched.sessionId);
+      } catch (_) {}
+      await Future.wait([
+        _updateRemoteGroupColumns(gid, {
+          'active_session': enriched.toMap(),
+        }).then((ok) async {
+          if (ok) {
+            try {
+              await prefs.remove(_keyPendingActiveSession(gid));
+            } catch (_) {}
+          }
+        }),
+        _upsertRemoteEvent(eventMap),
+        _upsertRemoteSession(gid, enriched),
+      ]);
       return;
     }
 
@@ -2224,7 +2625,7 @@ class GroupService {
       try {
         final batch = firestore!.batch();
         batch.update(firestore!.collection('groups').doc(gid), {
-          'activeSession': session.toMap(),
+          'activeSession': enriched.toMap(),
         });
         batch.set(firestore!.collection('groups').doc(gid).collection('events').doc(evtId), {
           'eventId': evtId,
@@ -2253,18 +2654,7 @@ class GroupService {
       try {
         final row = await supabase!.from('groups').select('*').eq('id', gid).maybeSingle();
         if (row != null) {
-          final group = GroupModel.fromMap(gid, row);
-          final currentLocal = _getLocalGroup(gid);
-          final effSession = resolveEffectiveSession(gid, group.activeSession, currentLocal?.activeSession);
-          final effSlots = group.wheelSlots ?? currentLocal?.wheelSlots;
-          final merged = group.copyWith(
-            activeSession: effSession,
-            clearActiveSession: effSession == null,
-            wheelSlots: effSlots,
-          );
-          await _saveLocalGroup(merged);
-          _notifyGroupChanged(gid, merged);
-          return merged;
+          return await _mergeAndSaveRemoteGroup(gid, GroupModel.fromMap(gid, row));
         }
       } catch (e) {
         debugPrint('[GroupService] fetchGroup Supabase error: $e');
@@ -2274,16 +2664,7 @@ class GroupService {
       try {
         final doc = await firestore!.collection('groups').doc(gid).get();
         if (doc.exists && doc.data() != null) {
-          final group = GroupModel.fromMap(gid, doc.data()!);
-          final currentLocal = _getLocalGroup(gid);
-          final effSession = resolveEffectiveSession(gid, group.activeSession, currentLocal?.activeSession);
-          final merged = group.copyWith(
-            activeSession: effSession,
-            clearActiveSession: effSession == null,
-          );
-          await _saveLocalGroup(merged);
-          _notifyGroupChanged(gid, merged);
-          return merged;
+          return await _mergeAndSaveRemoteGroup(gid, GroupModel.fromMap(gid, doc.data()!));
         }
       } catch (e) {
         debugPrint('[GroupService] fetchGroup Firestore error: $e');
@@ -2300,17 +2681,22 @@ class GroupService {
   }) async {
     await _clearEndedSessionMarker(gid);
     final enrichedSession = await upsertLocalSession(gid, session);
-    final local = _getLocalGroup(gid);
+    var local = _getLocalGroup(gid);
+    if (local == null && (supabase != null || firestore != null)) {
+      try {
+        local = await fetchGroup(gid).timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
     if (local != null) {
       final updatedGroup = local.copyWith(activeSession: enrichedSession);
       await _saveLocalGroup(updatedGroup);
       _notifyGroupChanged(gid, updatedGroup);
     }
 
-    final evts = _getLocalEvents(gid);
-    evts.insert(0, event);
-    await _saveLocalEvents(gid, evts);
-    _notifyEventsChanged(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, event);
+      await _saveLocalEvents(gid, evts);
+    });
 
     if (supabase != null) {
       final sid = event.sessionId.isNotEmpty ? event.sessionId : enrichedSession.sessionId;
@@ -2328,31 +2714,22 @@ class GroupService {
       _broadcastGroupEvent(gid, eventMap);
 
       try {
-        await Future.wait([
-          supabase!.from('groups').update({
-            'active_session': enrichedSession.toMap(),
-          }).eq('id', gid),
-          supabase!.from('group_events').insert(eventMap),
-        ]);
-        try {
-          await supabase!.from('group_sessions').upsert({
-            'id': enrichedSession.sessionId,
-            'gid': gid,
-            'started_at': enrichedSession.startedAt.toUtc().toIso8601String(),
-            'started_by_uid': enrichedSession.startedByUid,
-            'started_by_name': enrichedSession.startedByName,
-            'budget': enrichedSession.budget,
-            'game': enrichedSession.game,
-            'budget_by_uid': enrichedSession.budgetByUid,
-            'budget_by_name': enrichedSession.budgetByName,
-            'detail': enrichedSession.detail,
-            'status': enrichedSession.status,
-            'total_spent': enrichedSession.totalSpent,
-          });
-        } catch (_) {}
-      } catch (e) {
-        debugPrint('[GroupService] saveSessionAndEvent Supabase error: $e');
-      }
+        await prefs.setString(_keyPendingActiveSession(gid), enrichedSession.sessionId);
+      } catch (_) {}
+
+      await Future.wait([
+        _updateRemoteGroupColumns(gid, {
+          'active_session': enrichedSession.toMap(),
+        }).then((ok) async {
+          if (ok) {
+            try {
+              await prefs.remove(_keyPendingActiveSession(gid));
+            } catch (_) {}
+          }
+        }),
+        _upsertRemoteEvent(eventMap),
+        _upsertRemoteSession(gid, enrichedSession),
+      ]);
       return;
     }
 
@@ -2389,13 +2766,9 @@ class GroupService {
     }
 
     if (supabase != null) {
-      try {
-        await supabase!.from('groups').update({
-          'active_session': session.toMap(),
-        }).eq('id', gid);
-      } catch (e) {
-        debugPrint('[GroupService] saveSessionOnly Supabase error: $e');
-      }
+      await _updateRemoteGroupColumns(gid, {
+        'active_session': session.toMap(),
+      });
     }
 
     if (firestore != null) {
@@ -2533,9 +2906,10 @@ class GroupService {
       },
       createdAt: now,
     );
-    final evts = _getLocalEvents(gid)..insert(0, endEvt);
-    await _saveLocalEvents(gid, evts);
-    _notifyEventsChanged(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, endEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     // 3. Bersihkan activeSession di localGroup seketika & beri tahu seluruh UI (0ms delay)
     if (local != null) {
@@ -2571,30 +2945,20 @@ class GroupService {
               existingRemote['status'] != null &&
               existingRemote['status'].toString() != 'running';
 
-          await supabase!.from('groups').update({
+          await _updateRemoteGroupColumns(gid, {
             'active_session': null,
-          }).eq('id', gid);
+          });
 
           if (!remoteAlreadyEnded) {
             await Future.wait([
-              supabase!.from('group_events').insert(eventMap),
-              supabase!.from('group_sessions').upsert({
-                'id': fs.sessionId,
-                'gid': gid,
-                'started_at': fs.startedAt.toUtc().toIso8601String(),
-                'started_by_uid': fs.startedByUid,
-                'started_by_name': fs.startedByName,
-                'ended_at': now.toUtc().toIso8601String(),
-                'ended_by_uid': uid,
-                'ended_by_name': actorName,
-                'budget': fs.budget,
-                'game': fs.game,
-                'budget_by_uid': fs.budgetByUid,
-                'budget_by_name': fs.budgetByName,
-                'detail': fs.detail,
-                'status': fs.status,
-                'total_spent': fs.totalSpent,
-              }),
+              _upsertRemoteEvent(eventMap),
+              _upsertRemoteSession(
+                gid,
+                fs,
+                endedAtOverride: now,
+                endedByUidOverride: uid,
+                endedByNameOverride: actorName,
+              ),
             ]);
           }
         } catch (e) {
@@ -3012,7 +3376,7 @@ class GroupService {
     if (supabase == null || _disposed) return;
     const reqTimeout = Duration(seconds: 8);
     try {
-      await supabase!.from('group_notes').insert({
+      await supabase!.from('group_notes').upsert({
         'id': noteId,
         'gid': gid,
         'session_id': sessionId,
@@ -3039,7 +3403,7 @@ class GroupService {
         } catch (_) {}
       }
 
-      await supabase!.from('group_events').insert(evtMap).timeout(reqTimeout);
+      await _upsertRemoteEvent(evtMap);
       _broadcastGroupEvent(gid, evtMap);
     } catch (e) {
       debugPrint('[GroupService] Supabase addNote background sync error: $e');
@@ -3081,7 +3445,7 @@ class GroupService {
         } catch (_) {}
       }
 
-      await supabase!.from('group_events').insert(evtMap).timeout(reqTimeout);
+      await _upsertRemoteEvent(evtMap);
       _broadcastGroupEvent(gid, evtMap);
     } catch (e) {
       debugPrint('[GroupService] Supabase updateNote background sync error: $e');
@@ -3206,11 +3570,12 @@ class GroupService {
       payload: evtPayload,
       createdAt: noteTime,
     );
-    final evts = _getLocalEvents(gid)..insert(0, localEvt);
-    await _saveLocalEvents(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, localEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     _notifyNotesChanged(gid, notes);
-    _notifyEventsChanged(gid, evts);
 
     if (isLateOfflineSync && recalculatedSession != null) {
       await _emitEndedSessionRecalculatedEvent(
@@ -3336,6 +3701,7 @@ class GroupService {
       Future<void> mergeAndEmit(List<GroupNoteModel> remoteNotes) async {
         final existing = _getLocalNotes(gid);
         final existingMap = {for (final n in existing) n.noteId: n};
+        final remoteIds = {for (final r in remoteNotes) r.noteId};
         final mergedMap = <String, GroupNoteModel>{};
         for (final r in remoteNotes) {
           final loc = existingMap[r.noteId];
@@ -3349,6 +3715,24 @@ class GroupService {
         for (final loc in existing) {
           if (!mergedMap.containsKey(loc.noteId)) {
             mergedMap[loc.noteId] = loc;
+          }
+          if (loc.hasPendingWrites && !loc.deleted && !remoteIds.contains(loc.noteId)) {
+            unawaited(() async {
+              try {
+                await supabase!.from('group_notes').upsert({
+                  'id': loc.noteId,
+                  'gid': gid,
+                  'session_id': loc.sessionId,
+                  'author_uid': loc.authorUid,
+                  'author_name': loc.authorName,
+                  'title': loc.title,
+                  'amount': loc.amount,
+                  'created_at': loc.createdAt.toUtc().toIso8601String(),
+                  'deleted': false,
+                }).timeout(const Duration(seconds: 8));
+                await _setNotePendingFlag(gid, loc.noteId, pending: false);
+              } catch (_) {}
+            }());
           }
         }
         final merged = mergedMap.values.toList();
@@ -3676,11 +4060,12 @@ class GroupService {
       },
       createdAt: now,
     );
-    final evts = _getLocalEvents(gid)..insert(0, localEvt);
-    await _saveLocalEvents(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, localEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     _notifyNotesChanged(gid, notes);
-    _notifyEventsChanged(gid, evts);
 
     if (supabase != null) {
       final evtMap = {
@@ -3798,11 +4183,12 @@ class GroupService {
       },
       createdAt: now,
     );
-    final evts = _getLocalEvents(gid)..insert(0, localEvt);
-    await _saveLocalEvents(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, localEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     _notifyNotesChanged(gid, notes);
-    _notifyEventsChanged(gid, evts);
 
     if (supabase != null) {
       try {
@@ -3897,7 +4283,8 @@ class GroupService {
   }) async {
     final uid = await authService.ensureSignedIn();
     final actorName = authService.displayName ?? 'Anggota';
-    final now = DateTime.now();
+    final existingLocal = _getLocalGroup(gid);
+    final now = getMonotonicGroupNow(gid, existingLocal?.activeSession);
     final effectiveSessionId = sessionId ?? 'sess_${now.millisecondsSinceEpoch}_${Random().nextInt(9999)}';
     final spinEvtId = eventId ?? 'evt_${now.millisecondsSinceEpoch}_${Random().nextInt(999)}';
 
@@ -3907,15 +4294,20 @@ class GroupService {
 
     final session = GroupSessionModel(
       sessionId: effectiveSessionId,
+      gid: gid,
       budget: budget,
       startedByUid: uid,
       startedByName: actorName,
       startedAt: now,
+      locked: (existingLocal?.lockPolicy ?? 'lock') == 'lock',
     );
 
+    final enriched = await upsertLocalSession(gid, session);
     final local = _getLocalGroup(gid);
     if (local != null) {
-      await _saveLocalGroup(local.copyWith(activeSession: session));
+      final updated = local.copyWith(activeSession: enriched);
+      await _saveLocalGroup(updated);
+      _notifyGroupChanged(gid, updated);
     }
 
     final localSpinEvt = GroupEventModel(
@@ -3930,40 +4322,48 @@ class GroupService {
       },
       createdAt: now,
     );
-    final evts = _getLocalEvents(gid)..insert(0, localSpinEvt);
-    await _saveLocalEvents(gid, evts);
-    _notifyEventsChanged(gid, evts);
+    await _enqueueEventWrite(gid, () async {
+      final evts = _getLocalEvents(gid)..insert(0, localSpinEvt);
+      await _saveLocalEvents(gid, evts);
+    });
 
     if (supabase != null) {
+      final eventMap = {
+        'id': spinEvtId,
+        'gid': gid,
+        'actor_uid': uid,
+        'actor_name': actorName,
+        'type': GroupEventType.spin.value,
+        'summary': '$actorName memutar roda: ${RupiahFormatter.format(budget)}',
+        if (effectiveSessionId.isNotEmpty) 'session_id': effectiveSessionId,
+        'payload': {
+          'budget': budget,
+          'sessionId': effectiveSessionId,
+        },
+        'created_at': now.toUtc().toIso8601String(),
+      };
+
+      // 1. Broadcast langsung via WebSocket channel DULUAN (< 5ms)
+      _broadcastGroupEvent(gid, eventMap);
+
       try {
-        final eventMap = {
-          'id': spinEvtId,
-          'gid': gid,
-          'actor_uid': uid,
-          'actor_name': actorName,
-          'type': GroupEventType.spin.value,
-          'summary': '$actorName memutar roda: ${RupiahFormatter.format(budget)}',
-          if (effectiveSessionId.isNotEmpty) 'session_id': effectiveSessionId,
-          'payload': {
-            'budget': budget,
-            'sessionId': effectiveSessionId,
-          },
-          'created_at': now.toUtc().toIso8601String(),
-        };
+        await prefs.setString(_keyPendingActiveSession(gid), enriched.sessionId);
+      } catch (_) {}
 
-        // 1. Broadcast langsung via WebSocket channel DULUAN (< 5ms) tanpa menunggu database
-        _broadcastGroupEvent(gid, eventMap);
-
-        // 2. Simpan ke database Supabase secara paralel (mengurangi latensi jaringan)
-        await Future.wait([
-          supabase!.from('groups').update({
-            'active_session': session.toMap(),
-          }).eq('id', gid),
-          supabase!.from('group_events').insert(eventMap),
-        ]);
-      } catch (e) {
-        debugPrint('[GroupService] recordSpin Supabase error: $e');
-      }
+      // 2. Simpan ke database Supabase secara independen
+      await Future.wait([
+        _updateRemoteGroupColumns(gid, {
+          'active_session': enriched.toMap(),
+        }).then((ok) async {
+          if (ok) {
+            try {
+              await prefs.remove(_keyPendingActiveSession(gid));
+            } catch (_) {}
+          }
+        }),
+        _upsertRemoteEvent(eventMap),
+        _upsertRemoteSession(gid, enriched),
+      ]);
       return;
     }
 
@@ -4279,7 +4679,8 @@ class GroupService {
         if (cur != null) {
           final budgetMode = newEvt.payload['budgetMode']?.toString() ?? cur.budgetMode;
           final fixedBudget = (newEvt.payload['fixedBudget'] as num?)?.toInt() ?? cur.fixedBudget;
-          final spinPolicy = newEvt.payload['spinPolicy']?.toString() ?? cur.spinPolicy;
+          final spinPolicy = (newEvt.payload['playPolicy'] ?? newEvt.payload['spinPolicy'])?.toString() ??
+              cur.spinPolicy;
           List<int>? slots;
           if (newEvt.payload['wheelSlots'] is List) {
             slots = (newEvt.payload['wheelSlots'] as List).map((e) => (e as num).toInt()).toList();
@@ -4287,6 +4688,12 @@ class GroupService {
               await _saveStoredGroupSlots(gid, slots);
             }
           }
+          await _saveStoredBudgetSettings(
+            gid,
+            budgetMode: budgetMode,
+            fixedBudget: fixedBudget,
+            spinPolicy: spinPolicy,
+          );
           final updated = cur.copyWith(
             budgetMode: budgetMode,
             fixedBudget: fixedBudget,
@@ -4331,32 +4738,43 @@ class GroupService {
       if ((newEvt.type == GroupEventType.gameResult || newEvt.type == GroupEventType.spin) &&
           newEvt.payload['valid'] != false &&
           (newEvt.payload['amount'] != null || newEvt.payload['budget'] != null)) {
-        await _clearEndedSessionMarker(gid);
         final amount = ((newEvt.payload['amount'] ?? newEvt.payload['budget']) as num).toInt();
         final game = newEvt.payload['game']?.toString() ?? 'wheel';
-        final sessId = newEvt.payload['sessionId']?.toString() ??
-            'sess_${newEvt.createdAt.millisecondsSinceEpoch}';
+        final sessId = newEvt.sessionId.isNotEmpty
+            ? newEvt.sessionId
+            : 'sess_${newEvt.createdAt.millisecondsSinceEpoch}';
         final cur = _getLocalGroup(gid);
         if (cur != null) {
-          final isLocked = cur.lockPolicy == 'lock';
-          final newSession = GroupSessionModel(
-            sessionId: sessId,
-            gid: gid,
-            budget: amount,
-            game: game,
-            startedByUid: newEvt.actorUid,
-            startedByName: newEvt.actorName,
-            startedAt: newEvt.createdAt,
-            budgetByUid: newEvt.actorUid,
-            budgetByName: newEvt.actorName,
-            detail: newEvt.payload['detail'],
-            status: 'running',
-            locked: isLocked,
-          );
-          await upsertLocalSession(gid, newSession);
-          final updated = cur.copyWith(activeSession: newSession);
-          await _saveLocalGroup(updated);
-          _notifyGroupChanged(gid, updated);
+          final currentValidActive =
+              cur.activeSession != null && !isSessionEnded(gid, cur.activeSession)
+                  ? cur.activeSession
+                  : null;
+          final isStaleOlderEvent = currentValidActive != null &&
+              currentValidActive.sessionId != sessId &&
+              currentValidActive.budget > 0 &&
+              currentValidActive.startedAt.isAfter(newEvt.createdAt);
+          if (!isStaleOlderEvent) {
+            await _clearEndedSessionMarker(gid);
+            final isLocked = cur.lockPolicy == 'lock';
+            final newSession = GroupSessionModel(
+              sessionId: sessId,
+              gid: gid,
+              budget: amount,
+              game: game,
+              startedByUid: newEvt.actorUid,
+              startedByName: newEvt.actorName,
+              startedAt: newEvt.createdAt,
+              budgetByUid: newEvt.actorUid,
+              budgetByName: newEvt.actorName,
+              detail: newEvt.payload['detail'],
+              status: 'running',
+              locked: isLocked,
+            );
+            final enriched = await upsertLocalSession(gid, newSession);
+            final updated = cur.copyWith(activeSession: enriched);
+            await _saveLocalGroup(updated);
+            _notifyGroupChanged(gid, updated);
+          }
         }
       }
     } catch (e) {
@@ -4872,24 +5290,7 @@ final activeGroupNotesStreamProvider = StreamProvider<List<GroupNoteModel>>((ref
 
   String? sessionId = resolvedSession?.sessionId;
   if (sessionId == null || sessionId.isEmpty) {
-    final evts = groupService.getLocalEvents(activeGid);
-    for (final evt in evts) {
-      if (evt.payload['action'] == 'end_session') break;
-      if (evt.payload['sessionId'] != null) {
-        final candidateSid = evt.payload['sessionId'].toString();
-        final candidateSession = GroupSessionModel(
-          sessionId: candidateSid,
-          budget: 1,
-          startedByUid: evt.actorUid,
-          startedByName: evt.actorName,
-          startedAt: evt.createdAt,
-        );
-        if (!groupService.isSessionEnded(activeGid, candidateSession)) {
-          sessionId = candidateSid;
-        }
-        break;
-      }
-    }
+    sessionId = groupService.recoverActiveSessionFromEvents(activeGid)?.sessionId;
   }
 
   return groupService.watchNotes(activeGid, sessionId ?? '');

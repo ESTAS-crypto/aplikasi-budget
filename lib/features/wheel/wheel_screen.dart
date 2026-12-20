@@ -10,9 +10,11 @@ import '../../core/games/game_engine.dart';
 import '../../core/widgets/sticker_card.dart';
 import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/sticker_chip.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../core/painters/logo_painter.dart';
 import '../../core/painters/mochi_painter.dart';
 import '../../core/painters/paw_painter.dart';
+import '../../core/painters/theme_mascot_painter.dart';
 import '../../core/painters/sticker_icons.dart';
 import '../../core/widgets/in_app_toast.dart';
 import '../../core/utils/rupiah_formatter.dart';
@@ -40,11 +42,14 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
   late Animation<double> _spinAnimation;
   late AnimationController _pointerFlickController;
   late Animation<double> _pointerFlickAnimation;
+  late AnimationController _bulbController;
+  bool _bulbAnimatingDesired = false;
 
   double _currentRotationAngle = 0.0;
   double _lastAngleForHaptic = 0.0;
   bool _isSpinning = false;
   int? _wonAmount;
+  PutarTheme _theme = PutarTheme.pasarMalam;
 
   // Cache TextPainters untuk performa 60fps tanpa alokasi saat render
   Map<int, TextPainter> _textPaintersCache = {};
@@ -67,6 +72,10 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
     _pointerFlickController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 140),
+    );
+    _bulbController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
     );
     _pointerFlickAnimation = TweenSequence<double>([
       TweenSequenceItem(
@@ -105,6 +114,25 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _theme = context.putarTheme;
+    // Durasi animasi mengikuti motionScale tema (Batik/Sawah/Langit 1.2x).
+    if (!_spinController.isAnimating) {
+      _spinController.duration =
+          _theme.scaleDuration(const Duration(seconds: 6));
+    }
+    if (!_pointerFlickController.isAnimating) {
+      _pointerFlickController.duration =
+          _theme.scaleDuration(const Duration(milliseconds: 140));
+    }
+    if (!_bulbController.isAnimating) {
+      _bulbController.duration =
+          _theme.scaleDuration(const Duration(milliseconds: 1400));
+    }
+  }
+
   void _onSpinTick() {
     setState(() {
       _currentRotationAngle = _spinAnimation.value;
@@ -117,7 +145,11 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
         totalSlots: _currentSlots.length,
       );
       if (crossed) {
-        HapticFeedback.selectionClick();
+        if (_theme.lightHaptics) {
+          HapticFeedback.lightImpact();
+        } else {
+          HapticFeedback.selectionClick();
+        }
         final deltaAngle = (_currentRotationAngle - _lastAngleForHaptic).abs();
         final speedRatio = (deltaAngle / 30.0).clamp(0.2, 1.0);
         SoundService.instance.playWheelTick(speed: speedRatio);
@@ -129,7 +161,11 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
 
   void _onSpinStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
-      HapticFeedback.heavyImpact();
+      if (_theme.lightHaptics) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.heavyImpact();
+      }
       // Suara mendarat roda tepat di slot jarum
       SoundService.instance.play(Sfx.wheelLand);
 
@@ -165,6 +201,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
     _spinAnimation.removeStatusListener(_onSpinStatus);
     _spinController.dispose();
     _pointerFlickController.dispose();
+    _bulbController.dispose();
     for (final tp in _textPaintersCache.values) {
       tp.dispose();
     }
@@ -326,7 +363,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: t.secondary,
-                foregroundColor: t.ink,
+                foregroundColor: t.textOn(t.secondary),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                   side: BorderSide(color: t.ink, width: 2),
@@ -363,14 +400,39 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
     }
   }
 
+  void _syncBulbAnimation(bool shouldAnimate) {
+    if (_bulbAnimatingDesired == shouldAnimate) return;
+    _bulbAnimatingDesired = shouldAnimate;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_bulbAnimatingDesired) {
+        if (!_bulbController.isAnimating) {
+          _bulbController.repeat();
+        }
+      } else {
+        if (_bulbController.isAnimating) {
+          _bulbController.stop();
+        }
+        if (_bulbController.value != 0.0) {
+          _bulbController.value = 0.0;
+        }
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentScope = ref.watch(appScopeProvider);
     if (currentScope == AppScope.grup) {
+      _syncBulbAnimation(false);
       return const GroupWheelView();
     }
 
     final t = context.putarTheme;
+    final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final shouldAnimateBulbs =
+        t.wheelDecor == PutarWheelDecor.bulbs && !disableAnimations;
+    _syncBulbAnimation(shouldAnimateBulbs);
     final slotsAsync = ref.watch(wheelSlotsStreamProvider);
     final dateCountAsync = ref.watch(currentRoundNumberProvider);
     final activeDateAsync = ref.watch(activeDateStreamProvider);
@@ -534,7 +596,9 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                                     size: const Size(18, 18),
                                     painter: CustomVolumeIconPainter(
                                       isMuted: isMuted,
-                                      color: t.ink,
+                                      color: t.textOn(
+                                        isMuted ? t.surface : t.secondary,
+                                      ),
                                       strokeWidth: 2.4,
                                     ),
                                   ),
@@ -552,7 +616,6 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                               label: 'Date ke-$roundNum',
                               backgroundColor: t.accentPurple,
                               borderColor: t.ink,
-                              textColor: t.ink,
                             ),
                           ),
                         ),
@@ -609,7 +672,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                             'berapa?',
                             style: t.displayMedium.copyWith(
                               fontSize: 28,
-                              color: t.ink,
+                              color: t.textOn(t.secondary),
                             ),
                           ),
                         ),
@@ -657,7 +720,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                           height: 14,
                           child: CustomPaint(
                             painter: CustomWarningIconPainter(
-                              color: t.ink,
+                              color: t.textOn(t.secondary),
                               strokeWidth: 2.2,
                             ),
                           ),
@@ -667,7 +730,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                           'Date aktif: ${RupiahFormatter.format(currentActive.budget)} · Buka Catatan →',
                           style: t.bodySmall.copyWith(
                             fontWeight: t.weightExtraBold,
-                            color: t.ink,
+                            color: t.textOn(t.secondary),
                             fontSize: 13,
                           ),
                         ),
@@ -680,58 +743,95 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                 const SizedBox(height: 8),
 
               if (t.wheelDecor == PutarWheelDecor.ears)
-                const SizedBox(height: 18),
+                const SizedBox(height: 18)
+              else if (t.wheelDecor != PutarWheelDecor.none)
+                const SizedBox(height: 26),
 
-              // 3. Roda Putar 300dp dengan pointer & dekorasi bertema
+              // 3. Roda Putar bertema dengan pointer & dekorasi
               Center(
-                child: SizedBox(
-                  width: 300,
-                  height: 310,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    alignment: Alignment.center,
-                    children: [
-                      GestureDetector(
-                        onPanStart: (d) => _onPanStart(d, const Size(300, 300)),
-                        onPanUpdate: (d) => _onPanUpdate(d, const Size(300, 300)),
-                        onPanEnd: _onPanEnd,
-                        child: RepaintBoundary(
-                          child: AnimatedBuilder(
-                            animation: _pointerFlickAnimation,
-                            builder: (context, _) {
-                              return CustomPaint(
-                                size: const Size(300, 300),
-                                painter: WheelPainter(
-                                  slots: _currentSlots,
-                                  rotationAngleDegrees: _currentRotationAngle,
-                                  pointerFlickAngleDegrees: WheelMath.calculatePointerFlickAngle(
-                                    currentAngle: _currentRotationAngle,
-                                    totalSlots: _currentSlots.length,
-                                  ),
-                                  cachedTextPainters: _textPaintersCache,
-                                  theme: t,
-                                  paintHubMascot: t.mascot == null,
-                                  mochiExpression: _isSpinning
-                                      ? MochiExpression.wow
-                                      : MochiExpression.normal,
-                                ),
-                              );
-                            },
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hasOuterRim = t.wheelDecor == PutarWheelDecor.bulbs ||
+                        t.wheelDecor == PutarWheelDecor.lifebuoy ||
+                        t.wheelDecor == PutarWheelDecor.arcadeFrame;
+                    final hasOrnamentRing =
+                        t.wheelDecor == PutarWheelDecor.beadRing ||
+                        t.wheelDecor == PutarWheelDecor.wovenTray ||
+                        t.wheelDecor == PutarWheelDecor.stupaDomes ||
+                        t.wheelDecor == PutarWheelDecor.sakuraRing ||
+                        t.wheelDecor == PutarWheelDecor.taikoDrum;
+                    final wheelSize = hasOuterRim
+                        ? (constraints.maxWidth - 20).clamp(230.0, 300.0)
+                        : hasOrnamentRing
+                            ? (constraints.maxWidth * 300 / 332)
+                                .clamp(230.0, 300.0)
+                            : 300.0;
+                    final boxHeight = hasOuterRim ? wheelSize + 18.0 : 310.0;
+                    return SizedBox(
+                      width: wheelSize,
+                      height: boxHeight,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          GestureDetector(
+                            onPanStart: (d) =>
+                                _onPanStart(d, Size(wheelSize, wheelSize)),
+                            onPanUpdate: (d) =>
+                                _onPanUpdate(d, Size(wheelSize, wheelSize)),
+                            onPanEnd: _onPanEnd,
+                            child: RepaintBoundary(
+                              child: AnimatedBuilder(
+                                animation: Listenable.merge([
+                                  _pointerFlickAnimation,
+                                  _bulbController,
+                                ]),
+                                builder: (context, _) {
+                                  return CustomPaint(
+                                    size: Size(wheelSize, wheelSize),
+                                    painter: WheelPainter(
+                                      slots: _currentSlots,
+                                      rotationAngleDegrees: _currentRotationAngle,
+                                      pointerFlickAngleDegrees:
+                                          WheelMath.calculatePointerFlickAngle(
+                                        currentAngle: _currentRotationAngle,
+                                        totalSlots: _currentSlots.length,
+                                      ),
+                                      cachedTextPainters: _textPaintersCache,
+                                      theme: t,
+                                      paintHubMascot: t.mascot == null,
+                                      mochiExpression: _isSpinning
+                                          ? MochiExpression.wow
+                                          : MochiExpression.normal,
+                                      decorPhase: shouldAnimateBulbs
+                                          ? _bulbController.value
+                                          : 0.0,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
                           ),
-                        ),
+                          if (t.mascot != null)
+                            ThemeMascotWidget(
+                              size: 52,
+                              expression: _isSpinning
+                                  ? MochiExpression.wow
+                                  : MochiExpression.normal,
+                            ),
+                        ],
                       ),
-                      if (t.mascot == PutarMascotKind.mochi)
-                        MochiWidget(
-                          size: 52,
-                          expression: _isSpinning
-                              ? MochiExpression.wow
-                              : MochiExpression.normal,
-                        ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(
+                height: (t.wheelDecor == PutarWheelDecor.bulbs ||
+                        t.wheelDecor == PutarWheelDecor.lifebuoy ||
+                        t.wheelDecor == PutarWheelDecor.arcadeFrame)
+                    ? 24
+                    : 20,
+              ),
 
               // 4. Kartu Pop-up Hasil Putaran (PopReveal sesuai @keyframes pop)
               if (_wonAmount != null && !_isSpinning) ...[
@@ -747,7 +847,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                         Text(
                           'Budget kamu malam ini:',
                           style: t.bodyMedium.copyWith(
-                            color: t.ink,
+                            color: t.textOn(t.secondary),
                             fontWeight: t.weightBold,
                           ),
                         ),
@@ -756,7 +856,7 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                           RupiahFormatter.format(_wonAmount!),
                           style: t.displayLarge.copyWith(
                             fontSize: 34,
-                            color: t.ink,
+                            color: t.textOn(t.secondary),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -765,7 +865,6 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                           height: 48,
                           text: 'Mulai Ngedate!',
                           backgroundColor: t.danger,
-                          textColor: t.ink,
                           onPressed: () => _startActiveDate(_wonAmount!),
                         ),
                       ],
@@ -775,11 +874,12 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
                 const SizedBox(height: 16),
               ],
 
-              // 5. Tombol PUTAR RODA (Tomat, denyut otomatis tiap 2.6s)
+              // 5. Tombol PUTAR RODA / START bertema (denyut otomatis tiap 2.6s)
               StickerButton.large(
-                text: _isSpinning ? 'MEMUTAR...' : 'PUTAR RODA',
+                text: _isSpinning
+                    ? 'MEMUTAR...'
+                    : t.text(PutarCopyKeys.wheelSpinButton),
                 backgroundColor: t.danger,
-                textColor: t.ink,
                 autoPulse: !_isSpinning && _wonAmount == null,
                 onPressed: _isSpinning ? null : () => _spinToTarget(),
               ),
@@ -810,8 +910,9 @@ class _WheelScreenState extends ConsumerState<WheelScreen>
           ),
     );
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.wheel,
       body: SafeArea(
         child: t.pointerStyle == PutarIconStyle.kucing
             ? Stack(

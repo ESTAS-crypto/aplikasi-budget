@@ -12,9 +12,15 @@ import 'package:putar_jajan/core/painters/confetti_painter.dart';
 import 'package:putar_jajan/core/painters/logo_painter.dart';
 import 'package:putar_jajan/core/painters/mochi_painter.dart';
 import 'package:putar_jajan/core/painters/paw_painter.dart';
+import 'package:putar_jajan/core/painters/theme_celebration_painter.dart';
+import 'package:putar_jajan/core/painters/theme_mascot_painter.dart';
 import 'package:putar_jajan/core/theme/app_theme.dart';
+import 'package:putar_jajan/core/theme/theme_controller.dart';
+import 'package:putar_jajan/core/theme/theme_transition_overlay.dart';
 import 'package:putar_jajan/core/utils/sound_service.dart';
 import 'package:putar_jajan/core/widgets/in_app_toast.dart';
+import 'package:putar_jajan/core/widgets/themed_decorations.dart';
+import 'package:putar_jajan/features/settings/widgets/theme_preview_painters.dart';
 import 'package:putar_jajan/data/database.dart';
 import 'package:putar_jajan/data/database_provider.dart';
 import 'package:putar_jajan/features/date/active_date_screen.dart';
@@ -461,6 +467,450 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await inMemoryDb.close();
+      }
+    });
+  });
+
+  group('Stage T3 (5 Tema) - Maskot Bu Mangkok, Kepi, Koin Pixel & Selebrasi', () {
+    test('kelima tema memetakan mascotPainterForTheme dan seluruh ekspresi tergambar bersih', () {
+      expect(mascotPainterForTheme(PutarTheme.pasarMalam), isNull);
+      expect(mascotPainterForTheme(PutarTheme.kucingManis), isA<MochiPainter>());
+      expect(mascotPainterForTheme(PutarTheme.warungSenja), isA<BuMangkokPainter>());
+      expect(mascotPainterForTheme(PutarTheme.pantaiSantai), isA<KepiPainter>());
+      expect(mascotPainterForTheme(PutarTheme.arcadeRetro), isA<PixelCoinPainter>());
+
+      for (final expr in MochiExpression.values) {
+        for (final theme in [
+          PutarTheme.warungSenja,
+          PutarTheme.pantaiSantai,
+          PutarTheme.arcadeRetro,
+        ]) {
+          final painter = mascotPainterForTheme(theme, expression: expr)!;
+          final picture = _recordPaint(painter, const Size(100, 100));
+          expect(picture, isNotNull);
+        }
+      }
+
+      final starfishPicture = _recordPaint(
+        HappyStarfishPainter.fromTheme(PutarTheme.pantaiSantai),
+        const Size(46, 46),
+      );
+      expect(starfishPicture, isNotNull);
+    });
+
+    testWidgets('ThemeMascotWidget mendukung TalkBack, throttle playMascotTap 600ms & excludeSemantics',
+        (tester) async {
+      DateTime fakeNow = DateTime(2026, 4, 1, 12, 0, 0);
+      SoundService.instance.clockNowProvider = () => fakeNow;
+      addTearDown(SoundService.instance.resetMeowThrottle);
+
+      for (final entry in <PutarTheme, String>{
+        PutarTheme.warungSenja: 'Bu Mangkok',
+        PutarTheme.pantaiSantai: 'Kepi',
+        PutarTheme.arcadeRetro: 'Koin Pixel',
+      }.entries) {
+        SoundService.instance.resetMeowThrottle();
+        SoundService.instance.clockNowProvider = () => fakeNow;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey('mascot_test_${entry.key.id}'),
+            theme: AppTheme.buildTheme(entry.key),
+            home: const Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ThemeMascotWidget(size: 64),
+                    ThemeMascotWidget(size: 40, excludeSemantics: true),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.bySemanticsLabel(entry.value), findsOneWidget);
+
+        await tester.tap(find.byType(ThemeMascotWidget).first);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(SoundService.instance.meowTriggerCount, 1);
+
+        fakeNow = fakeNow.add(const Duration(milliseconds: 250));
+        await tester.tap(find.byType(ThemeMascotWidget).first);
+        await tester.pump();
+        expect(SoundService.instance.meowTriggerCount, 1);
+
+        fakeNow = fakeNow.add(const Duration(milliseconds: 700));
+        await tester.tap(find.byType(ThemeMascotWidget).first);
+        await tester.pump();
+        expect(SoundService.instance.meowTriggerCount, 2);
+
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    });
+
+    testWidgets('LogoWidget, ThemePreviewThumbnail & ThemeTransitionOverlay menampilkan maskot tiap tema',
+        (tester) async {
+      final signal = ValueNotifier<ThemeTransitionSignal?>(null);
+      addTearDown(signal.dispose);
+      var seq = 1;
+
+      for (final theme in [
+        PutarTheme.warungSenja,
+        PutarTheme.pantaiSantai,
+        PutarTheme.arcadeRetro,
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.buildTheme(theme),
+            home: Scaffold(
+              body: Stack(
+                children: [
+                  Column(
+                    children: [
+                      const LogoWidget(size: 44, animate: false),
+                      ThemePreviewThumbnail(
+                        themeOption: theme,
+                        size: 56,
+                        animate: false,
+                      ),
+                    ],
+                  ),
+                  ThemeTransitionOverlay(
+                    signalListenable: signal,
+                    child: const SizedBox.expand(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        signal.value = ThemeTransitionSignal(
+          fromTheme: PutarTheme.pasarMalam,
+          toTheme: theme,
+          seq: seq++,
+          origin: const Offset(180, 320),
+        );
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(find.bySemanticsLabel(mascotSemanticLabel(theme)), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+    });
+
+    testWidgets('ThemeCelebrationField memilih ChiliConfetti, BeachBubbles & PixelConfetti serta hormati reduce-motion',
+        (tester) async {
+      for (final entry in <PutarTheme, Type>{
+        PutarTheme.warungSenja: ChiliConfettiField,
+        PutarTheme.pantaiSantai: BeachBubblesField,
+        PutarTheme.arcadeRetro: PixelConfettiField,
+      }.entries) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.buildTheme(entry.key),
+            home: const MediaQuery(
+              data: MediaQueryData(disableAnimations: true),
+              child: Scaffold(
+                body: ThemeCelebrationField(particleCount: 20),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(entry.value), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.buildTheme(entry.key),
+            home: const MediaQuery(
+              data: MediaQueryData(disableAnimations: false),
+              child: Scaffold(
+                body: ThemeCelebrationField(particleCount: 20),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byType(entry.value), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('WheelScreen menampilkan hub maskot di Warung Senja, Pantai Santai & Arcade Retro',
+        (tester) async {
+      for (final theme in [
+        PutarTheme.warungSenja,
+        PutarTheme.pantaiSantai,
+        PutarTheme.arcadeRetro,
+      ]) {
+        final inMemoryDb = AppDatabase(NativeDatabase.memory());
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+            child: MaterialApp(
+              key: ValueKey('wheel_hub_${theme.id}'),
+              theme: AppTheme.buildTheme(theme),
+              home: const MediaQuery(
+                data: MediaQueryData(disableAnimations: true),
+                child: WheelScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.byType(ThemeMascotWidget), findsWidgets);
+        expect(find.bySemanticsLabel(mascotSemanticLabel(theme)), findsWidgets);
+        expect(tester.takeException(), isNull);
+
+        InAppToast.dismiss();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+        await inMemoryDb.close();
+      }
+    });
+
+    testWidgets('DateResultScreen 3 tema baru merender maskot, stempel, perayaan & salinan tanpa overflow di 320dp 1.3x',
+        (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      tester.view.physicalSize = const Size(640, 1480);
+      tester.view.devicePixelRatio = 2.0;
+
+      final inMemoryDb = AppDatabase(NativeDatabase.memory());
+      final lolosId = await inMemoryDb.createDate(100000);
+      await inMemoryDb.addItem(dateId: lolosId, name: 'Bakmi', price: 30000);
+      await inMemoryDb.finishDate(lolosId, true);
+
+      final lewatId = await inMemoryDb.createDate(40000);
+      await inMemoryDb.addItem(dateId: lewatId, name: 'Steak', price: 85000);
+      await inMemoryDb.finishDate(lewatId, false);
+
+      // Warung Senja Lolos & Lewat
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(PutarTheme.warungSenja),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 740),
+                textScaler: TextScaler.linear(1.3),
+                disableAnimations: true,
+              ),
+              child: DateResultScreen(dateId: lolosId),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ChiliConfettiField), findsOneWidget);
+      expect(find.text('LUNAS'), findsOneWidget);
+      expect(find.text('LUNAS, budget aman!'), findsOneWidget);
+      expect(find.text('Bagikan nota'), findsOneWidget);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('sn_lewat'),
+          overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(PutarTheme.warungSenja),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 740),
+                textScaler: TextScaler.linear(1.3),
+                disableAnimations: true,
+              ),
+              child: DateResultScreen(dateId: lewatId),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('BELUM LUNAS'), findsOneWidget);
+
+      // Pantai Santai Lolos (Starfish) & Lewat (Kepi sad)
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('pt_lolos'),
+          overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(PutarTheme.pantaiSantai),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 740),
+                textScaler: TextScaler.linear(1.3),
+                disableAnimations: true,
+              ),
+              child: DateResultScreen(dateId: lolosId),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BeachBubblesField), findsOneWidget);
+      expect(find.text('Aman sampai pantai!'), findsOneWidget);
+      final starfishOnPass = tester.widgetList<CustomPaint>(find.byType(CustomPaint))
+          .where((w) => w.painter is HappyStarfishPainter);
+      expect(starfishOnPass, isNotEmpty);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('pt_lewat'),
+          overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(PutarTheme.pantaiSantai),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 740),
+                textScaler: TextScaler.linear(1.3),
+                disableAnimations: true,
+              ),
+              child: DateResultScreen(dateId: lewatId),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final starfishOnFail = tester.widgetList<CustomPaint>(find.byType(CustomPaint))
+          .where((w) => w.painter is HappyStarfishPainter);
+      expect(starfishOnFail, isEmpty);
+
+      // Arcade Retro Lolos & Lewat
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('ar_lolos'),
+          overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(PutarTheme.arcadeRetro),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 740),
+                textScaler: TextScaler.linear(1.3),
+                disableAnimations: true,
+              ),
+              child: DateResultScreen(dateId: lolosId),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PixelConfettiField), findsOneWidget);
+      expect(find.text('STAGE CLEAR!'), findsOneWidget);
+      expect(find.text('SIMPAN SKOR'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await inMemoryDb.close();
+    });
+
+    testWidgets('GroupDateResultScreen 3 tema baru bebas overflow di 320dp 1.3x untuk Lolos & Lewat',
+        (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      tester.view.physicalSize = const Size(640, 1480);
+      tester.view.devicePixelRatio = 2.0;
+
+      for (final theme in [
+        PutarTheme.warungSenja,
+        PutarTheme.pantaiSantai,
+        PutarTheme.arcadeRetro,
+      ]) {
+        for (final totalSpent in [70000, 145000]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                theme: AppTheme.buildTheme(theme),
+                home: MediaQuery(
+                  data: const MediaQueryData(
+                    size: Size(320, 740),
+                    textScaler: TextScaler.linear(1.3),
+                    disableAnimations: true,
+                  ),
+                  child: GroupDateResultScreen(
+                    groupName: 'Geng Jajan',
+                    budget: 100000,
+                    totalSpent: totalSpent,
+                    itemCount: 3,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.byType(ThemeMascotWidget), findsOneWidget);
+        }
+      }
+    });
+
+    testWidgets('SplashScreen Warung Senja, Pantai Santai & Arcade Retro tampil mulus di 320dp & 390dp (textScale 1.3)',
+        (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      for (final theme in [
+        PutarTheme.warungSenja,
+        PutarTheme.pantaiSantai,
+        PutarTheme.arcadeRetro,
+      ]) {
+        for (final size in [const Size(320, 680), const Size(390, 844)]) {
+          final inMemoryDb = AppDatabase(NativeDatabase.memory());
+          tester.view.physicalSize = Size(size.width * 2, size.height * 2);
+          tester.view.devicePixelRatio = 2.0;
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [databaseProvider.overrideWithValue(inMemoryDb)],
+              child: MaterialApp(
+                theme: AppTheme.buildTheme(theme),
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: size,
+                    textScaler: const TextScaler.linear(1.3),
+                  ),
+                  child: const SplashScreen(),
+                ),
+              ),
+            ),
+          );
+
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            find.text(theme.text(PutarCopyKeys.splashPrompt)),
+            findsOneWidget,
+          );
+          expect(find.byType(PutarScreenDecorOverlay), findsOneWidget);
+          if (theme.scanlineOpacity > 0) {
+            expect(find.byType(PutarScanlineOverlay), findsOneWidget);
+          }
+
+          await tester.pump(const Duration(milliseconds: 2500));
+          expect(find.text('putar jajan'), findsOneWidget);
+          expect(
+            find.text(theme.text(PutarCopyKeys.splashTagline)),
+            findsOneWidget,
+          );
+
+          await tester.pump(const Duration(milliseconds: 1500));
+          expect(tester.takeException(), isNull);
+
+          await inMemoryDb.close();
+        }
       }
     });
   });

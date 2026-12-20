@@ -11,6 +11,7 @@ import '../../core/utils/rupiah_formatter.dart';
 import '../../core/utils/sound_service.dart';
 import '../../core/widgets/in_app_toast.dart';
 import '../../core/widgets/sticker_button.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../data/database_provider.dart';
 import '../../data/game_pool_repository.dart';
 import 'wheel_painter.dart';
@@ -270,8 +271,9 @@ class _CustomWheelScreenState extends ConsumerState<CustomWheelScreen>
     final double chipWidth =
         ((screenWidth - 40 - (10 * 2)) / 3).floorToDouble().clamp(90.0, 130.0);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.wheel,
       body: SafeArea(
         child: Column(
           children: [
@@ -503,7 +505,6 @@ class _CustomWheelScreenState extends ConsumerState<CustomWheelScreen>
                           shadowOffset: t.smallShadowOffset,
                           text: 'Tambah',
                           backgroundColor: t.secondary,
-                          textColor: t.ink,
                           onPressed: _addSlot,
                         ),
                       ],
@@ -520,7 +521,6 @@ class _CustomWheelScreenState extends ConsumerState<CustomWheelScreen>
               child: StickerButton.large(
                 text: _saveButtonText,
                 backgroundColor: t.danger,
-                textColor: t.ink,
                 onPressed: _savePool,
               ),
             ),

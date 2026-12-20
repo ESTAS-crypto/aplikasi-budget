@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/putar_theme.dart';
 import 'mochi_painter.dart';
+import 'theme_mascot_painter.dart';
 
 /// CustomPainter untuk Logo resmi "Putar Jajan"
 /// Roda dengan satu irisan terlepas: "bagian yang boleh dijajani".
@@ -167,6 +168,14 @@ class LogoWidget extends StatelessWidget {
           'logo_kucing_${furColor?.toARGB32()}_${earPinkColor?.toARGB32()}_$animate',
         ),
         child: kucingChild,
+      );
+    } else if (t.mascot != null) {
+      content = KeyedSubtree(
+        key: ValueKey('logo_${t.id}_$animate'),
+        child: ThemeMascotWidget(
+          size: size,
+          animate: animate,
+        ),
       );
     } else {
       content = Semantics(

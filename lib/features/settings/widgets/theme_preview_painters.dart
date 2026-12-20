@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../../../core/painters/mochi_painter.dart';
+import '../../../core/painters/theme_mascot_painter.dart';
 import '../../../core/theme/putar_theme.dart';
 
 /// Painter 100% vector untuk roda mini bertema (default: Pasar Malam sesuai Setelan1.dc.html)
@@ -335,9 +335,8 @@ class _ThemePreviewThumbnailState extends State<ThemePreviewThumbnail>
 
   @override
   Widget build(BuildContext context) {
-    final painter = widget.themeOption.mascot == PutarMascotKind.mochi
-        ? MochiPainter.fromTheme(widget.themeOption)
-        : PasarMalamWheelPainter.fromTheme(widget.themeOption);
+    final painter = mascotPainterForTheme(widget.themeOption) ??
+        PasarMalamWheelPainter.fromTheme(widget.themeOption);
 
     final art = ExcludeSemantics(
       child: SizedBox(

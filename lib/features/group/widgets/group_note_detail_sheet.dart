@@ -6,6 +6,7 @@ import '../../../core/utils/indonesian_date_formatter.dart';
 import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_progress_bar.dart';
 import '../../../core/widgets/sticker_snackbar.dart';
 import '../../../core/widgets/sheet_inline_error_banner.dart';
 import '../../../core/group/models/group_model.dart';
@@ -562,36 +563,27 @@ class _GroupNoteDetailSheetState extends ConsumerState<GroupNoteDetailSheet> {
                             ],
                           ),
                           const SizedBox(height: 5),
-                          Container(
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: t.surface,
-                              borderRadius: BorderRadius.circular(7),
-                              border: Border.all(
-                                color: t.ink,
-                                width: t.subtleBorderWidth,
-                              ),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              begin: 0.0,
+                              end: remainingFraction,
                             ),
-                            clipBehavior: Clip.antiAlias,
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween<double>(
-                                begin: 0.0,
-                                end: remainingFraction,
-                              ),
-                              duration: Duration(
-                                milliseconds: disableAnimations ? 100 : 500,
-                              ),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, val, _) {
-                                return FractionallySizedBox(
-                                  alignment: Alignment.centerLeft,
-                                  widthFactor: val.clamp(0.0, 1.0),
-                                  child: Container(
-                                    color: remainingBarColor,
-                                  ),
-                                );
-                              },
+                            duration: Duration(
+                              milliseconds: disableAnimations ? 100 : 500,
                             ),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, val, _) {
+                              return ThemedProgressBar(
+                                progress: val,
+                                fillColor: remainingBarColor,
+                                height: 12,
+                                borderRadius: t.progressStyle ==
+                                        PutarProgressStyle.segmentedBlocks
+                                    ? t.cardRadius
+                                    : 7,
+                                borderWidth: t.subtleBorderWidth,
+                              );
+                            },
                           ),
                         ],
                       ),

@@ -12,6 +12,7 @@ import '../../../core/utils/rupiah_formatter.dart';
 import '../../../core/utils/sound_service.dart';
 import '../../../core/widgets/in_app_toast.dart';
 import '../../../core/widgets/sticker_button.dart';
+import '../../../core/widgets/themed_decorations.dart';
 
 /// Layar 53 & 54: Budget Grup (Mode Dari Permainan & Angka Tetap)
 /// Sesuai Spesifikasi UPDATE 2 (Grup bersama, online/offline, dan sinkronisasi)
@@ -155,8 +156,9 @@ class _GroupBudgetSettingsScreenState extends ConsumerState<GroupBudgetSettingsS
     final groupService = ref.watch(groupServiceProvider);
     final groupStream = groupService.watchGroup(widget.groupId);
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.settings,
       appBar: AppBar(
         backgroundColor: t.bg,
         elevation: 0,

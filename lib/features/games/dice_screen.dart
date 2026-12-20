@@ -14,6 +14,7 @@ import '../../core/widgets/in_app_toast.dart';
 import '../../core/widgets/pop_reveal.dart';
 import '../../core/widgets/sticker_button.dart';
 import '../../core/widgets/sticker_card.dart';
+import '../../core/widgets/themed_decorations.dart';
 import '../../data/database_provider.dart';
 import '../../data/game_pool_repository.dart';
 import '../notifications/notification_service.dart';
@@ -304,8 +305,9 @@ class _DiceScreenState extends ConsumerState<DiceScreen>
     final activeDateAsync = ref.watch(activeDateStreamProvider);
     final activeDate = activeDateAsync.value;
 
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
+      watermarkSlot: PutarWatermarkKeys.games,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -735,7 +737,6 @@ class _DiceScreenState extends ConsumerState<DiceScreen>
                 StickerButton.large(
                   text: 'Ambil Budget ${RupiahFormatter.format(_wonAmount!)}',
                   backgroundColor: t.secondary,
-                  textColor: t.ink,
                   onPressed: () => _startActiveDate(_wonAmount!),
                 ),
                 const SizedBox(height: 12),
@@ -744,7 +745,6 @@ class _DiceScreenState extends ConsumerState<DiceScreen>
               StickerButton.large(
                 text: _isRolling ? 'MENGOBRAK...' : 'KOCOK DADU',
                 backgroundColor: t.danger,
-                textColor: t.ink,
                 onPressed: _isRolling ? () {} : _rollDice,
               ),
               const SizedBox(height: 14),
@@ -754,7 +754,6 @@ class _DiceScreenState extends ConsumerState<DiceScreen>
                 height: 50,
                 borderRadius: 25,
                 backgroundColor: t.surface,
-                textColor: t.ink,
                 onPressed: () {
                   if (_isRolling) return;
                   SoundService.instance.play(Sfx.uiTap);

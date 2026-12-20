@@ -8,6 +8,7 @@ import '../../core/painters/logo_painter.dart';
 import '../../core/theme/putar_theme.dart';
 import '../../core/utils/sound_service.dart';
 import '../../core/widgets/sticker_button.dart';
+import '../../core/widgets/themed_decorations.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -77,10 +78,19 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     }
   }
 
+  /// Subtitle onboarding dari token tema. Salinan lama & Sakura/Samurai
+  /// memakai jeda baris sebelum "ngedate" seperti desain HTML; tema
+  /// Batik/Sawah/Langit memakai kalimat baru tanpa jeda tersebut.
+  String _onboardingSubtitleText(PutarTheme t) {
+    final subtitle = t.text(PutarCopyKeys.onboardingSubtitle);
+    if (!subtitle.contains('pas ngedate')) return subtitle;
+    return subtitle.replaceFirst('pas ngedate', 'pas\nngedate');
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.putarTheme;
-    return Scaffold(
+    return PutarScaffold(
       backgroundColor: t.bg,
       body: SafeArea(
         child: Column(
@@ -146,7 +156,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   StickerButton.large(
                     text: _currentPage < 2 ? 'Lanjut' : 'Mulai putar',
                     backgroundColor: t.danger,
-                    textColor: t.ink,
+                    textColor: t.textOn(t.danger),
                     onPressed: _onNextPressed,
                   ),
                   const SizedBox(height: 12),
@@ -294,7 +304,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       'Jajan.',
                       style: t.displayLarge.copyWith(
                         fontSize: 44,
-                        color: t.ink,
+                        color: t.textOn(t.accentGreen),
                       ),
                     ),
                   ),
@@ -306,7 +316,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
           // Deskripsi
           Text(
-            'Biar nggak bingung bahas budget pas\nngedate. Serahkan ke roda.',
+            _onboardingSubtitleText(t),
             style: t.bodyMedium.copyWith(
               color: t.textSecondary,
               fontSize: 16,
@@ -366,7 +376,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             style: t.chipLabel.copyWith(
                               fontSize: 10,
                               fontWeight: t.weightExtraBold,
-                              color: t.ink,
+                              color: t.textOn(t.success),
                             ),
                           ),
                         ),
@@ -472,7 +482,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       'Anti Boncos.',
                       style: t.displayLarge.copyWith(
                         fontSize: 38,
-                        color: t.ink,
+                        color: t.textOn(t.success),
                       ),
                     ),
                   ),
@@ -574,7 +584,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       'Mainkan!',
                       style: t.displayLarge.copyWith(
                         fontSize: 38,
-                        color: t.ink,
+                        color: t.textOn(t.accentPink),
                       ),
                     ),
                   ),
