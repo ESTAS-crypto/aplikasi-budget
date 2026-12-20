@@ -2,7 +2,7 @@
 description: "Aplikasi roda-putar budget ngedate playful neo-brutalist."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.1
@@ -163,3 +163,4 @@ flutter_native_splash:
   android_12:
     color: "#FFD23F"
     image: "android/app/src/main/res/drawable/ic_stat_notification.png"
+

@@ -1,13 +1,13 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "apkUrl": "https://github.com/ESTAS-crypto/aplikasi-budget/releases/download/v1.0.0/app-release.apk",
-  "sha256": "DD1AF3D336DD29BA0411C61E1E03ECC9F4833F4493930559B1FE57BE6968744D",
-  "sizeBytes": 110085932,
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "apkUrl": "https://github.com/ESTAS-crypto/aplikasi-budget/releases/download/v1.0.1/app-release.apk",
+  "sha256": "9529CB8CE811C6E85A7D8C31526A05D97CDFD99B70C00CF4BB7E0017EB08AF2A",
+  "sizeBytes": 154697835,
   "releaseNotes": [
-    "In-app updater: cek, unduh, verifikasi SHA-256, dan pasang APK pembaruan langsung dari aplikasi.",
-    "Resource pack ala ML: paket suara & konten dapat diunduh dari server tanpa pasang ulang APK.",
-    "Kartu Pembaruan aplikasi dan Konten tambahan di Pengaturan tab Aplikasi."
+    "Paket audio & BGM baru untuk 10 tema (Warung Senja, Pantai Santai, Arcade Retro, Batik Sogan, Sawah Teduh, Langit Candi, dan lainnya).",
+    "Sakelar Musik latar kini tersedia untuk semua tema yang memiliki BGM.",
+    "Perbaikan pemetaan paket suara per tema dan suara ketuk maskot."
   ],
   "mandatory": false
 }

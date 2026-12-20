@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS public.groups (
     spin_policy TEXT DEFAULT 'owner'
 );
 
+-- Rekonsiliasi ringan (idempoten): pastikan batas panjang code = 6 karakter.
+ALTER TABLE public.groups
+  ALTER COLUMN code TYPE VARCHAR(6)
+  USING LEFT(code::text, 6);
+
 -- Kolom tambahan & migrasi jika tabel groups sudah ada sebelumnya
 ALTER TABLE public.groups ADD COLUMN IF NOT EXISTS wheel_slots JSONB DEFAULT NULL;
 ALTER TABLE public.groups ADD COLUMN IF NOT EXISTS budget_mode TEXT DEFAULT 'game';
@@ -111,6 +116,81 @@ CREATE TABLE IF NOT EXISTS public.invite_codes (
     gid TEXT NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE
 );
 
+-- Rekonsiliasi ringan (idempoten): pastikan batas panjang code = 6 karakter.
+ALTER TABLE public.invite_codes
+  ALTER COLUMN code TYPE VARCHAR(6)
+  USING LEFT(code::text, 6);
+
+-- ==============================================================================
+-- REKONSILIASI AMAN UNTUK DB YANG SUDAH ADA (IDEMPOTEN / TANPA HAPUS DATA)
+-- Memperbaiki perbedaan skema lama: pastikan UNIQUE (gid, uid) pada
+-- group_members, dan pastikan FK gid -> groups(id) memakai ON DELETE CASCADE.
+-- ==============================================================================
+DO $$
+BEGIN
+  -- Bersihkan duplikat member (gid, uid) bila ada, lalu pastikan constraint unik.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'unique_group_member'
+  ) THEN
+    DELETE FROM public.group_members a USING public.group_members b
+    WHERE a.ctid < b.ctid AND a.gid = b.gid AND a.uid = b.uid;
+
+    BEGIN
+      ALTER TABLE public.group_members
+        ADD CONSTRAINT unique_group_member UNIQUE (gid, uid);
+    EXCEPTION WHEN duplicate_table OR duplicate_object THEN NULL;
+    END;
+  END IF;
+END $$;
+
+-- Pastikan FK gid -> groups(id) memiliki ON DELETE CASCADE (hanya ubah bila perlu).
+DO $$
+DECLARE
+  fk RECORD;
+BEGIN
+  FOR fk IN
+    SELECT *
+    FROM (
+      VALUES
+        ('group_members',  'group_members_gid_fkey',  'gid'),
+        ('group_notes',    'group_notes_gid_fkey',    'gid'),
+        ('group_events',   'group_events_gid_fkey',   'gid'),
+        ('group_sessions', 'group_sessions_gid_fkey', 'gid'),
+        ('invite_codes',   'invite_codes_gid_fkey',   'gid')
+    ) AS t(tbl, conname, col)
+  LOOP
+    IF EXISTS (
+      SELECT 1
+      FROM pg_constraint c
+      JOIN pg_class rel ON rel.oid = c.conrelid
+      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+      WHERE c.conname = fk.conname
+        AND nsp.nspname = 'public'
+        AND rel.relname = fk.tbl
+        AND c.confdeltype <> 'c'
+    ) THEN
+      EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT %I', fk.tbl, fk.conname);
+      EXECUTE format(
+        'ALTER TABLE public.%I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES public.groups(id) ON DELETE CASCADE',
+        fk.tbl, fk.conname, fk.col
+      );
+    ELSIF NOT EXISTS (
+      SELECT 1
+      FROM pg_constraint c
+      JOIN pg_class rel ON rel.oid = c.conrelid
+      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+      WHERE c.conname = fk.conname
+        AND nsp.nspname = 'public'
+        AND rel.relname = fk.tbl
+    ) THEN
+      EXECUTE format(
+        'ALTER TABLE public.%I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES public.groups(id) ON DELETE CASCADE',
+        fk.tbl, fk.conname, fk.col
+      );
+    END IF;
+  END LOOP;
+END $$;
+
 -- ==============================================================================
 -- AKTIFKAN SUPABASE REALTIME REPLICATION (AMAN / IDEMPOTEN)
 -- Mencegah error 42710 jika tabel sudah terdaftar di publikasi
@@ -140,6 +220,11 @@ BEGIN
 
   BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.group_events;
+  EXCEPTION WHEN duplicate_object THEN NULL;
+  END;
+
+  BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.group_sessions;
   EXCEPTION WHEN duplicate_object THEN NULL;
   END;
 END $$;
